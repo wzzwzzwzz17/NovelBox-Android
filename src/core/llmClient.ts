@@ -587,10 +587,30 @@ export interface ParsedSseFrame {
   error?: string;
 }
 
+function extractTextParts(content: unknown): string {
+  if (typeof content === 'string') return content;
+  if (Array.isArray(content)) {
+    let out = '';
+    for (const part of content) {
+      if (typeof part === 'string') {
+        out += part;
+      } else if (part && typeof part === 'object') {
+        const rec = part as Record<string, unknown>;
+        if (typeof rec.text === 'string' && rec.thought !== true && rec.type !== 'thinking') {
+          out += rec.text;
+        }
+      }
+    }
+    return out;
+  }
+  return '';
+}
+
 /**
  * Unified SSE / NDJSON stream frame parser supporting:
- * OpenAI, DeepSeek (`reasoning_content`), OpenRouter, Mistral, Anthropic,
- * Gemini (`candidates` / `thought`), KoboldCpp, TabbyAPI, vLLM, and Ollama.
+ * OpenAI, OpenAI Responses API, DeepSeek (`reasoning_content`), OpenRouter, Mistral,
+ * Anthropic, Gemini (`candidates` / `thought`), KoboldCpp, TabbyAPI, vLLM, and Ollama.
+ * Includes cross-format auto-fallback for third-party relays (OneAPI / NewAPI / etc.).
  */
 export function parseSseLine(line: string, backend: BackendKind): ParsedSseFrame | null {
   const trimmed = line.trim();
@@ -624,11 +644,41 @@ export function parseSseLine(line: string, backend: BackendKind): ParsedSseFrame
       error: String(errObj.message ?? errObj.type ?? 'Upstream stream error'),
     };
   }
+  if (typeof json.error === 'string' && json.error.trim()) {
+    return { error: json.error.trim() };
+  }
 
   // -------------------------------------------------------------------------
-  // Anthropic SSE Frames
+  // OpenAI Responses API SSE Frames (response.output_text.delta, etc.)
   // -------------------------------------------------------------------------
-  if (backend === 'anthropic') {
+  if (typeof json.type === 'string' && json.type.startsWith('response.')) {
+    if (json.type === 'response.output_text.delta' && typeof json.delta === 'string') {
+      return { textDelta: json.delta };
+    }
+    if (
+      (json.type === 'response.reasoning_summary_text.delta' ||
+        json.type === 'response.reasoning_text.delta') &&
+      typeof json.delta === 'string'
+    ) {
+      return { reasoningDelta: json.delta };
+    }
+    if (json.type === 'response.completed') {
+      return { done: true, finishReason: 'stop' };
+    }
+    return null;
+  }
+
+  // -------------------------------------------------------------------------
+  // Anthropic SSE Frames (and cross-format detection for Anthropic relays)
+  // -------------------------------------------------------------------------
+  const isAnthropicEnvelope =
+    backend === 'anthropic' ||
+    json.type === 'content_block_delta' ||
+    json.type === 'message_start' ||
+    json.type === 'message_delta' ||
+    json.type === 'message_stop';
+
+  if (isAnthropicEnvelope && !Array.isArray(json.choices) && !Array.isArray(json.candidates)) {
     const eventType = json.type;
     if (eventType === 'message_stop') {
       return { done: true };
@@ -676,13 +726,18 @@ export function parseSseLine(line: string, backend: BackendKind): ParsedSseFrame
       }
       return Object.keys(frame).length > 0 ? frame : null;
     }
+    // Non-streaming Anthropic response object { type: 'message', content: [{ type: 'text', text: '...' }] }
+    if (eventType === 'message' && Array.isArray(json.content)) {
+      const text = extractTextParts(json.content);
+      if (text) return { textDelta: text, done: true };
+    }
     return null;
   }
 
   // -------------------------------------------------------------------------
-  // Gemini SSE Frames
+  // Gemini SSE Frames (also detected cross-backend for proxies)
   // -------------------------------------------------------------------------
-  if (backend === 'gemini') {
+  if ((backend === 'gemini' || Array.isArray(json.candidates)) && !Array.isArray(json.choices)) {
     const frame: ParsedSseFrame = {};
 
     const promptFeedback = json.promptFeedback as Record<string, unknown> | undefined;
@@ -777,15 +832,30 @@ export function parseSseLine(line: string, backend: BackendKind): ParsedSseFrame
   if (Array.isArray(choices) && choices.length > 0) {
     const c0 = choices[0];
     const delta = c0.delta as Record<string, unknown> | undefined;
+    const message = c0.message as Record<string, unknown> | undefined;
 
     if (delta) {
-      if (typeof delta.content === 'string' && delta.content.length > 0) {
-        frame.textDelta = delta.content;
+      const text = extractTextParts(delta.content);
+      if (text.length > 0) {
+        frame.textDelta = text;
+      } else if (typeof delta.text === 'string' && delta.text.length > 0) {
+        frame.textDelta = delta.text;
       }
       if (typeof delta.reasoning_content === 'string' && delta.reasoning_content.length > 0) {
         frame.reasoningDelta = delta.reasoning_content;
       } else if (typeof delta.reasoning === 'string' && delta.reasoning.length > 0) {
         frame.reasoningDelta = delta.reasoning;
+      }
+    } else if (message) {
+      // Non-streaming OpenAI completion object delivered inside SSE or single JSON response
+      const text = extractTextParts(message.content);
+      if (text.length > 0) {
+        frame.textDelta = text;
+      }
+      if (typeof message.reasoning_content === 'string' && message.reasoning_content.length > 0) {
+        frame.reasoningDelta = message.reasoning_content;
+      } else if (typeof message.reasoning === 'string' && message.reasoning.length > 0) {
+        frame.reasoningDelta = message.reasoning;
       }
     } else if (typeof c0.text === 'string' && c0.text.length > 0) {
       frame.textDelta = c0.text;

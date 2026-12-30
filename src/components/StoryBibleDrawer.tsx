@@ -29,6 +29,7 @@ import {
   Sparkles,
   Square,
   Trash2,
+  Upload,
   UserPlus,
   Users,
   Wand2,
@@ -52,6 +53,7 @@ import {
   deleteCharacter,
   deleteLorebookEntry,
   extractCharacterFromBioWithAi,
+  extractCharacterLocally,
   extractLoreFromPassageWithAi,
   lastCompiledPacket,
   lastL1OocIssues,
@@ -174,18 +176,68 @@ export function StoryBibleDrawer() {
   const isDemoMode = settings.value.demoMockMode;
   const activeEngine = primaryProvider.value;
 
+  const handleImportBioFile = (e: Event) => {
+    const input = e.target as HTMLInputElement;
+    const file = input.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const buf = reader.result as ArrayBuffer;
+      if (!buf) return;
+      let decoded = new TextDecoder('utf-8').decode(buf);
+      // Graceful GB18030/GBK fallback for Windows-encoded .txt character sheets
+      if (decoded.includes('\uFFFD')) {
+        try {
+          decoded = new TextDecoder('gb18030').decode(buf);
+        } catch {
+          // keep utf-8
+        }
+      }
+      setAiBioText(decoded);
+      pushToast(`已载入「${file.name}」（${decoded.length}字），请点击识别填表`, 'success');
+    };
+    reader.readAsArrayBuffer(file);
+    input.value = '';
+  };
+
+  const handleLocalExtractCharacter = () => {
+    if (!editingChar) return;
+    const raw = aiBioText.trim();
+    if (!raw) {
+      pushToast('请先粘贴或导入任意角色设定文本', 'warn');
+      return;
+    }
+    const res = extractCharacterLocally(raw, editingChar.id);
+    if (!res.ok) {
+      pushToast(res.warnings[0] || '未能识别到有效文本', 'warn');
+      return;
+    }
+    setEditingChar({
+      ...res.character,
+      id: editingChar.id,
+      personaVersion: editingChar.personaVersion,
+    });
+    setPendingInitDynState(res.initialDynamicState);
+    const slotCount = res.character.customSlots?.length ?? 0;
+    pushToast(
+      `已本地极速填妥「${res.character.name || '角色'}」并自动生成 ${slotCount} 个专属槽位！`,
+      'success',
+      3600,
+    );
+  };
+
   const handleAiExtractCharacter = async () => {
     if (!editingChar) return;
     const raw = aiBioText.trim();
     if (!raw) {
-      pushToast('请先粘贴一大段角色设定或人物小传', 'warn');
+      pushToast('请先粘贴或导入任意角色设定文本', 'warn');
       return;
     }
     setAiBioLoading(true);
     try {
       const res = await extractCharacterFromBioWithAi(raw, editingChar.id);
       if (!res.ok) {
-        pushToast(res.warnings[0] || 'AI 识别失败，请检查模型配置或重试', 'error', 4000);
+        pushToast(res.warnings[0] || 'AI 识别失败，请检查模型配置或改用本地秒解', 'error', 4000);
         return;
       }
       setEditingChar({
@@ -196,18 +248,18 @@ export function StoryBibleDrawer() {
       setPendingInitDynState(res.initialDynamicState);
       const slotCount = res.character.customSlots?.length ?? 0;
       pushToast(
-        `AI 已填妥「${res.character.name || '角色'}」并按需新增 ${slotCount} 个专属槽位！`,
+        `${res.usedLocalFallback ? '全格式引擎' : 'AI'}已填妥「${res.character.name || '角色'}」并新增 ${slotCount} 个专属槽位！`,
         'success',
         3600,
       );
       if (res.warnings.length > 0) {
-        pushToast(res.warnings[0], 'warn', 3500);
+        pushToast(res.warnings[0], 'info', 4000);
       }
     } catch (err) {
       pushToast(
-        `AI 识别失败：${err instanceof Error ? err.message : String(err)}`,
+        `API 调用异常：${err instanceof Error ? err.message : String(err)}（可点击「本地秒解」离线直解）`,
         'error',
-        4500,
+        5000,
       );
     } finally {
       setAiBioLoading(false);
@@ -706,43 +758,78 @@ export function StoryBibleDrawer() {
 
                     {showAiBioBox && (
                       <div class="mt-2.5 space-y-2">
-                        <p class="text-[11px] leading-relaxed" style={{ color: 'var(--nb-text-muted)' }}>
-                          直接粘贴整段人物小传、聊天草稿或小说设定，AI 会自动填充所有字段，并按题材与角色特点<strong>动态新增专属槽位</strong>（如外貌/境界/魔法学派/义体/秘密软肋等），无需逐一手动填空。
-                        </p>
+                        <div class="flex items-center justify-between gap-2">
+                          <p class="text-[11px] leading-relaxed" style={{ color: 'var(--nb-text-muted)' }}>
+                            无论有格式（Markdown/设定卡/JSON）还是<strong>纯无格式大白话</strong>，都能自动填表并<strong>按需增槽</strong>。
+                          </p>
+                          <label
+                            class="flex shrink-0 cursor-pointer items-center gap-1 rounded-lg border px-2 py-1 text-[10.5px] font-semibold"
+                            style={{
+                              backgroundColor: 'var(--nb-surface)',
+                              borderColor: 'var(--nb-border-strong)',
+                              color: 'var(--nb-text)',
+                            }}
+                          >
+                            <Upload size={11} />
+                            <span>导入txt/md</span>
+                            <input
+                              type="file"
+                              accept=".txt,.md,.json,text/plain,text/markdown"
+                              class="hidden"
+                              onChange={handleImportBioFile}
+                            />
+                          </label>
+                        </div>
                         <textarea
-                          rows={4}
+                          rows={5}
                           value={aiBioText}
                           onInput={(e) => setAiBioText((e.target as HTMLTextAreaElement).value)}
-                          placeholder="示例：沈知微，26岁，代号白鸦，表面是老城旧书店老板，实为前朝秘阁最后一位守钥人。身材清瘦、左眉尾有旧刀疤，常穿洗旧灰布长衫。极度克制护短，绝不会为活命出卖同袍，口癖从不撒娇求饶……"
+                          placeholder="粘贴任意角色设定文本，或点右上角直接导入 .txt / .md 文件（无需任何固定格式）…"
                           class="w-full rounded-xl border p-2.5 text-[12px] leading-relaxed outline-none"
                           style={{
                             backgroundColor: 'var(--nb-surface)',
                             borderColor: 'var(--nb-border-strong)',
                           }}
                         />
-                        <div class="flex items-center justify-between gap-2">
-                          <span class="truncate text-[10.5px]" style={{ color: 'var(--nb-text-muted)' }}>
+                        <div class="flex flex-wrap items-center justify-between gap-2">
+                          <span class="min-w-0 flex-1 truncate text-[10.5px]" style={{ color: 'var(--nb-text-muted)' }}>
                             {isDemoMode
-                              ? '演示模式：本地智能解析（关闭演示即连实时 API）'
+                              ? '演示模式：本地全格式引擎'
                               : `引擎：${activeEngine?.name ?? '主模型'} (${activeEngine?.model ?? ''})`}
                           </span>
-                          <button
-                            type="button"
-                            disabled={aiBioLoading}
-                            onClick={() => void handleAiExtractCharacter()}
-                            class="flex shrink-0 items-center gap-1.5 rounded-xl px-3 py-1.5 text-[12px] font-bold disabled:opacity-60"
-                            style={{
-                              backgroundColor: 'var(--nb-accent)',
-                              color: 'var(--nb-accent-fg)',
-                            }}
-                          >
-                            {aiBioLoading ? (
-                              <Loader2 size={13} class="animate-spin" />
-                            ) : (
-                              <Wand2 size={13} />
-                            )}
-                            <span>{aiBioLoading ? 'AI 识别填充中…' : '一键识别并填表'}</span>
-                          </button>
+                          <div class="flex shrink-0 items-center gap-1.5">
+                            <button
+                              type="button"
+                              disabled={aiBioLoading}
+                              onClick={handleLocalExtractCharacter}
+                              class="rounded-xl border px-2.5 py-1.5 text-[11.5px] font-semibold disabled:opacity-60"
+                              style={{
+                                backgroundColor: 'var(--nb-surface)',
+                                borderColor: 'var(--nb-border-strong)',
+                                color: 'var(--nb-text)',
+                              }}
+                              title="零 Token 瞬间解析任意有/无格式文本"
+                            >
+                              本地秒解
+                            </button>
+                            <button
+                              type="button"
+                              disabled={aiBioLoading}
+                              onClick={() => void handleAiExtractCharacter()}
+                              class="flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-[12px] font-bold disabled:opacity-60"
+                              style={{
+                                backgroundColor: 'var(--nb-accent)',
+                                color: 'var(--nb-accent-fg)',
+                              }}
+                            >
+                              {aiBioLoading ? (
+                                <Loader2 size={13} class="animate-spin" />
+                              ) : (
+                                <Wand2 size={13} />
+                              )}
+                              <span>{aiBioLoading ? 'AI 识别填充中…' : '一键识别并填表'}</span>
+                            </button>
+                          </div>
                         </div>
                         {pendingInitDynState &&
                           (pendingInitDynState.attire ||

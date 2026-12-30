@@ -64,7 +64,9 @@ import {
   buildDemoLoreExtract,
   buildLoreExtractPrompt,
   parseCharacterExtractResponse,
+  parseCharacterFromAnyText,
   parseLoreExtractResponse,
+  unwrapRawLlmTransport,
   type CharacterExtractionResult,
   type LoreExtractionResult,
 } from '../core/smartExtractors';
@@ -2003,20 +2005,24 @@ async function resolveWorkingUtilityProfile(): Promise<{
 
 async function runUtilityLlmCompletion(
   messages: CompiledMessage[],
-  maxTokens = 2400,
-): Promise<string> {
+  maxTokens = 6000,
+): Promise<{ text: string; finishReason: string }> {
   const { profile, apiKey } = await resolveWorkingUtilityProfile();
+  const cap = profile.maxOutputTokensCap || 8192;
+  const effectiveMaxTokens = Math.min(cap, Math.max(4096, maxTokens));
   const built = buildProviderRequestBody(profile, messages, {
-    maxTokens,
+    maxTokens: effectiveMaxTokens,
     stream: true,
     apiKey,
-    temperatureOverride: 0.35,
+    temperatureOverride: 0.3,
   });
 
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 90000);
+  const timer = setTimeout(() => controller.abort(), 110000);
   let sseRemainder = '';
   let assembled = '';
+  let reasoningBuf = '';
+  let lastFinishReason = '';
   let rawAll = '';
 
   try {
@@ -2026,7 +2032,7 @@ async function runUtilityLlmCompletion(
       method: 'POST',
       headers: built.headers,
       body: JSON.stringify(built.body),
-      timeoutMs: 90000,
+      timeoutMs: 110000,
       signal: controller.signal,
       onChunk: (rawChunk) => {
         rawAll += rawChunk;
@@ -2042,6 +2048,12 @@ async function runUtilityLlmCompletion(
           if (frame.textDelta) {
             assembled += frame.textDelta;
           }
+          if (frame.reasoningDelta) {
+            reasoningBuf += frame.reasoningDelta;
+          }
+          if (frame.finishReason) {
+            lastFinishReason = frame.finishReason;
+          }
         }
       },
     });
@@ -2052,32 +2064,25 @@ async function runUtilityLlmCompletion(
   if (sseRemainder.trim()) {
     const tail = parseSseLine(sseRemainder, profile.backend);
     if (tail?.textDelta) assembled += tail.textDelta;
+    if (tail?.reasoningDelta) reasoningBuf += tail.reasoningDelta;
+    if (tail?.finishReason) lastFinishReason = tail.finishReason;
   }
 
   if (assembled.trim()) {
-    return assembled;
+    return { text: assembled, finishReason: lastFinishReason };
   }
 
-  // Fallback for non-SSE single JSON responses
-  if (rawAll.trim().startsWith('{')) {
-    try {
-      const obj = JSON.parse(rawAll) as Record<string, unknown>;
-      const choices = obj.choices as Array<{ message?: { content?: string } }> | undefined;
-      if (choices?.[0]?.message?.content) return choices[0].message.content;
-      const contentArr = obj.content as Array<{ text?: string }> | undefined;
-      if (contentArr?.[0]?.text) return contentArr[0].text;
-      const candidates = obj.candidates as
-        | Array<{ content?: { parts?: Array<{ text?: string }> } }>
-        | undefined;
-      if (candidates?.[0]?.content?.parts?.[0]?.text) {
-        return candidates[0].content.parts[0].text;
-      }
-    } catch {
-      // fall through
-    }
+  // Safely unwrap non-SSE JSON, Gemini arrays, or unrecognized SSE frames (NEVER return raw `data:` lines!)
+  const unwrapped = unwrapRawLlmTransport(rawAll);
+  if (unwrapped.trim() && !/^\s*data:\s*[\[{]/.test(unwrapped)) {
+    return { text: unwrapped, finishReason: lastFinishReason };
   }
 
-  return rawAll;
+  if (reasoningBuf.trim()) {
+    return { text: reasoningBuf, finishReason: lastFinishReason };
+  }
+
+  return { text: '', finishReason: lastFinishReason };
 }
 
 export async function extractLoreFromPassageWithAi(
@@ -2089,7 +2094,7 @@ export async function extractLoreFromPassageWithAi(
   }
 
   if (settings.value.demoMockMode) {
-    await sleep(450);
+    await sleep(350);
     return buildDemoLoreExtract(trimmed);
   }
 
@@ -2099,8 +2104,27 @@ export async function extractLoreFromPassageWithAi(
     : undefined;
 
   const messages = buildLoreExtractPrompt(trimmed, bookHint);
-  const rawReply = await runUtilityLlmCompletion(messages, 2600);
-  return parseLoreExtractResponse(rawReply);
+  const reply = await runUtilityLlmCompletion(messages, 6000);
+  const parsed = parseLoreExtractResponse(reply.text);
+  if (parsed.ok && parsed.entries.length > 0) {
+    return parsed;
+  }
+
+  // Zero-failure salvage when upstream model outputs prose or empty content
+  const salvaged = buildDemoLoreExtract(trimmed);
+  return {
+    ...salvaged,
+    warnings: [
+      `模型未返回标准世界书 JSON${reply.finishReason ? `（${reply.finishReason}）` : ''}，已自动切换全格式引擎完成本地提炼`,
+    ],
+  };
+}
+
+export function extractCharacterLocally(
+  rawBioText: string,
+  existingCharId?: string,
+): CharacterExtractionResult {
+  return parseCharacterFromAnyText(rawBioText, existingCharId);
 }
 
 export async function extractCharacterFromBioWithAi(
@@ -2112,20 +2136,55 @@ export async function extractCharacterFromBioWithAi(
     return {
       ok: false,
       character: buildDemoCharacterExtract('', existingCharId).character,
-      warnings: ['请先粘贴一段角色设定或简介'],
+      warnings: ['请先粘贴或导入角色设定文本'],
     };
   }
 
   if (settings.value.demoMockMode) {
-    await sleep(450);
-    return buildDemoCharacterExtract(trimmed, existingCharId);
+    await sleep(350);
+    return parseCharacterFromAnyText(trimmed, existingCharId);
   }
 
   const book = activeBook.value;
   const existingNames = book?.characters.map((c) => c.name).filter(Boolean) ?? [];
   const messages = buildCharacterExtractPrompt(trimmed, book?.genre, existingNames);
-  const rawReply = await runUtilityLlmCompletion(messages, 2800);
-  return parseCharacterExtractResponse(rawReply, existingCharId);
+  const reply = await runUtilityLlmCompletion(messages, 6400);
+
+  if (reply.text.trim()) {
+    const parsed = parseCharacterExtractResponse(reply.text, existingCharId);
+    if (parsed.ok && (parsed.character.name || (parsed.character.customSlots?.length ?? 0) > 0)) {
+      // If model forgot the name on a valid extraction, salvage name from original text
+      if (!parsed.character.name) {
+        const localHint = parseCharacterFromAnyText(trimmed, existingCharId);
+        parsed.character.name = localHint.character.name;
+      }
+      return parsed;
+    }
+
+    // If model replied with structured Markdown/prose instead of JSON (and not a refusal), parse it directly
+    const looksLikeRefusal = /(?:抱歉|无法|不能|安全政策|违反|I cannot|I'm sorry|as an AI)/i.test(
+      reply.text.slice(0, 120),
+    );
+    if (!looksLikeRefusal && reply.text.trim().length >= 40) {
+      const fromModelProse = parseCharacterFromAnyText(reply.text, existingCharId);
+      if (fromModelProse.ok && fromModelProse.character.name && fromModelProse.character.name !== '未命名角色') {
+        return {
+          ...fromModelProse,
+          warnings: ['模型以非 JSON 格式回复，已自动兼容解析并填表'],
+        };
+      }
+    }
+  }
+
+  // Zero-failure universal fallback: parse user's original text regardless of format (or no format!)
+  const salvaged = parseCharacterFromAnyText(trimmed, existingCharId);
+  const reasonNote = reply.finishReason
+    ? `上游状态: ${reply.finishReason}`
+    : '模型未输出有效 JSON';
+  return {
+    ...salvaged,
+    warnings: [`${reasonNote}，已自动启用全格式引擎完整提取人设并按需生成槽位`],
+  };
 }
 
 export function stopGeneration(gracefulSentenceEnd: boolean): void {

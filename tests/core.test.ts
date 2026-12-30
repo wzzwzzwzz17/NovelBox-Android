@@ -73,7 +73,9 @@ import {
   buildDemoLoreExtract,
   buildLoreExtractPrompt,
   parseCharacterExtractResponse,
+  parseCharacterFromAnyText,
   parseLoreExtractResponse,
+  unwrapRawLlmTransport,
 } from '../src/core/smartExtractors';
 import {
   LOREBOOK_PRESETS,
@@ -1792,5 +1794,104 @@ describe('v1.2.0 Upgrades (300+ Lorebook Presets, AI World Summarizer & Characte
     expect(l1.content).toContain('专精机关术');
     expect(l1.content).toContain('精通鲁班锁与前朝水银暗格拆解');
     expect(l1.content).toContain('秘密底牌');
+  });
+});
+
+// ============================================================================
+// 11. v1.2.1 Hotfix: Bulletproof Any-Text Parser, SSE Unwrap & JSON Repair
+// ============================================================================
+describe('v1.2.1 Hotfix (Any-Text Character Recognition, SSE Unwrap & Fault-Tolerant JSON Repair)', () => {
+  it('unwraps raw SSE streams, multi-block JSON, truncated JSON, and unescaped newlines without failing', () => {
+    // 1. Exact reproduction of `Unexpected non-whitespace character after JSON at position 324 (line 3 column 1)`
+    const rawSseDump = [
+      'data: {"id":"chatcmpl-1","object":"chat.completion.chunk","created":1735567890,"model":"deepseek-chat","choices":[{"index":0,"delta":{"role":"assistant","content":"{\\"name\\":\\"潘莫雅\\","},"finish_reason":null}]}',
+      '',
+      'data: {"id":"chatcmpl-1","object":"chat.completion.chunk","created":1735567890,"model":"deepseek-chat","choices":[{"index":0,"delta":{"content":"\\"aliases\\":[\\"莫雅\\",\\"小雅\\"],\\"customSlots\\":[{\\"key\\":\\"身高体重\\",\\"value\\":\\"161cm / 43kg\\"}]}"},"finish_reason":"stop"}]}',
+      '',
+      'data: [DONE]',
+    ].join('\n');
+
+    expect(unwrapRawLlmTransport(rawSseDump)).toContain('潘莫雅');
+    const fromSse = parseCharacterExtractResponse(rawSseDump);
+    expect(fromSse.ok).toBe(true);
+    expect(fromSse.character.name).toBe('潘莫雅');
+    expect(fromSse.character.aliases).toContain('莫雅');
+    expect(fromSse.character.customSlots).toHaveLength(1);
+
+    // 2. Two separate JSON blocks in one reply (no longer fails with Unexpected non-whitespace character after JSON!)
+    const multiBlock = [
+      '{"name": "潘莫雅", "aliases": ["莫雅", "豆芽"], "coreDrive": "考上本科并搞懂不会的题"}',
+      '',
+      '{"initialDynamicState": {"attire": "米白卫衣配百褶裙", "locationDesc": "表哥书房"}}',
+    ].join('\n');
+    const fromMulti = parseCharacterExtractResponse(multiBlock);
+    expect(fromMulti.ok).toBe(true);
+    expect(fromMulti.character.name).toBe('潘莫雅');
+    expect(fromMulti.initialDynamicState?.attire).toBe('米白卫衣配百褶裙');
+
+    // 3. Truncated JSON with literal unescaped newline inside a Chinese string
+    const truncatedAndDirty = `\`\`\`json
+{
+  "name": "潘莫雅",
+  "coreDrive": "表面安静乖巧
+骨子里藏着好奇",
+  "customSlots": [
+    {"key": "外貌", "value": "黑色长发及背，右边有浅酒窝"},
+    {"key": "饮食偏好", "value": "怕辣，爱喝热牛奶`;
+    const fromTrunc = parseCharacterExtractResponse(truncatedAndDirty);
+    expect(fromTrunc.ok).toBe(true);
+    expect(fromTrunc.character.name).toBe('潘莫雅');
+    expect((fromTrunc.character.customSlots ?? []).length).toBeGreaterThanOrEqual(2);
+
+    // 4. Cross-backend SSE parsing (non-streaming OpenAI `message.content` + OpenAI relay under gemini backend)
+    const msgFrame = parseSseLine(
+      JSON.stringify({ choices: [{ message: { content: 'hello' }, finish_reason: 'stop' }] }),
+      'gemini',
+    );
+    expect(msgFrame?.textDelta).toBe('hello');
+  });
+
+  it('accurately parses 表妹人设.txt Markdown format AND completely unformatted free-form prose', () => {
+    const cousinSheet = [
+      '表妹人设',
+      '',
+      '\\[persona\\]',
+      '',
+      '**名字/别名/代号**：潘莫雅。同学喊她「莫雅」，关系近一点的叫「小潘」；表哥吴宗灿偶尔在消息里叫她「小雅」，或者开玩笑叫她「豆芽」。',
+      '**性别/年龄**：女 / 18岁，高三在读。',
+      '**性格**：表面是安静乖巧那一类，说话轻声，不抢话，遇到没见过的东西会问「这个能碰吗」。出了问题第一反应永远是自查：「是不是我哪里弄错了」。',
+      '**外貌**：黑色长发，及背，右边有一个浅浅的酒窝。',
+      '**体征**：身高161cm，体重43kg上下，左手食指关节旁有一道浅疤，初二刻橡皮章时划的。',
+      '**穿衣风格**：卫衣、针织开衫、百褶裙，左手腕一根红绳，戴了好几年。',
+      '**饮食偏好**：口味偏甜偏淡，怕辣，不吃香菜，不吃肥肉。',
+      '**喜好/厌恶**：喜欢便利店关东煮。厌恶吵架、被大声喊名字、突然的肢体接触。',
+      '**特殊癖好**：习惯性咬笔帽、抠指甲边；紧张时把袖口拉到掌心攥着。',
+      '---',
+      '**【对表哥吴宗灿的印象】**',
+      '- **声音**：QQ语音里偏低，语速慢。',
+      '- **期待与担心**：期待那些一直没弄懂的题终于有人肯慢慢讲。',
+    ].join('\n');
+
+    const resStructured = parseCharacterFromAnyText(cousinSheet);
+    expect(resStructured.ok).toBe(true);
+    expect(resStructured.character.name).toBe('潘莫雅');
+    expect(resStructured.character.aliases).toEqual(
+      expect.arrayContaining(['莫雅', '小潘', '小雅', '豆芽']),
+    );
+    expect(resStructured.character.voiceAnchors.length).toBeGreaterThanOrEqual(2);
+    expect((resStructured.character.customSlots ?? []).length).toBeGreaterThanOrEqual(8);
+    expect(
+      resStructured.character.customSlots!.some((s) => s.key.includes('对表哥吴宗灿的印象')),
+    ).toBe(true);
+    expect((resStructured.initialDynamicState?.injuries ?? []).length).toBeGreaterThanOrEqual(1);
+
+    // Completely unformatted casual Chinese prose (zero markdown, zero colons!)
+    const rawUnformatted =
+      '我想写一个叫阿晴的女孩，今年20岁，住在海边老镇的修表铺里帮爷爷干活。她头发总是随手扎着，左手腕有块旧烫伤，穿旧牛仔外套。性格嘴硬心软，最讨厌别人看不起老手艺，绝不轻易向人低头借钱。平时最喜欢喝冰汽水和拆老怀表。';
+    const resUnformatted = parseCharacterFromAnyText(rawUnformatted);
+    expect(resUnformatted.ok).toBe(true);
+    expect(resUnformatted.character.name).toBe('阿晴');
+    expect((resUnformatted.character.customSlots ?? []).length).toBeGreaterThanOrEqual(3);
+    expect(resUnformatted.character.negativeConstraints.behavioralTaboos.length).toBeGreaterThan(0);
   });
 });
