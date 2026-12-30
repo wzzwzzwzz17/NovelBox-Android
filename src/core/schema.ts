@@ -180,6 +180,12 @@ export interface AddressEntry {
   hostile?: string;
 }
 
+export interface CustomPersonaSlot {
+  id: string;
+  key: string;
+  value: string;
+}
+
 export interface StaticPersonaAnchor {
   id: string;
   personaVersion: number;
@@ -202,6 +208,8 @@ export interface StaticPersonaAnchor {
     addressMatrix: Record<string, AddressEntry>;
   };
   voiceAnchors: VoiceAnchor[];
+  /** Dynamic genre/character-specific slots (auto-created by AI parser or added manually) */
+  customSlots?: CustomPersonaSlot[];
 }
 
 export interface EpistemicEntry {

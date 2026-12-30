@@ -135,6 +135,14 @@ function formatStaticPersona(char: StaticPersonaAnchor, tier: 'full' | 'compact'
     if (taboos.length > 0) {
       lines.push(`禁忌：${escapeXmlContent(taboos.join('；'))}`);
     }
+    if (char.customSlots && char.customSlots.length > 0) {
+      const slotStr = char.customSlots
+        .filter((s) => s.key.trim() && s.value.trim())
+        .slice(0, 6)
+        .map((s) => `${s.key.trim()}:${s.value.trim()}`)
+        .join('；');
+      if (slotStr) lines.push(`专属设定：${escapeXmlContent(slotStr)}`);
+    }
     lines.push('</character>');
     return lines.join('\n');
   }
@@ -152,6 +160,10 @@ function formatStaticPersona(char: StaticPersonaAnchor, tier: 'full' | 'compact'
     (a) => `  - [${escapeXmlContent(a.situation)}] 「${escapeXmlContent(a.line)}」（潜台词：${escapeXmlContent(a.subtext)}）`,
   );
 
+  const customSlotLines = (char.customSlots ?? [])
+    .filter((s) => s.key.trim() && s.value.trim())
+    .map((s) => `  - ${escapeXmlContent(s.key.trim())}：${escapeXmlContent(s.value.trim())}`);
+
   const lines = [
     `<character id="${char.id}" name="${escapeXmlContent(char.name)}" role="${char.roleTier}" version="${char.personaVersion}">`,
     ...(aliasStr ? [`别名：${escapeXmlContent(char.aliases.join('、'))}`] : []),
@@ -162,6 +174,7 @@ function formatStaticPersona(char: StaticPersonaAnchor, tier: 'full' | 'compact'
     `高唤醒护栏：${escapeXmlContent(char.negativeConstraints.highArousalGuardrail || '无')}`,
     `句式与用词：${escapeXmlContent(char.voiceFingerprint.sentenceRhythm)}；${escapeXmlContent(char.voiceFingerprint.lexicalStyle)}`,
     ...(addrEntries.length > 0 ? [`称呼矩阵：${escapeXmlContent(addrEntries.join('；'))}`] : []),
+    ...(customSlotLines.length > 0 ? ['扩展专属设定槽位：', ...customSlotLines] : []),
     ...(anchorLines.length > 0 ? ['台词锚点：', ...anchorLines] : []),
     '</character>',
   ];

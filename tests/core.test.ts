@@ -67,6 +67,19 @@ import {
   parsePostTurnAnalysisResponse,
   shouldRunPostTurnAnalyzer,
 } from '../src/core/postTurnAnalyzer';
+import {
+  buildCharacterExtractPrompt,
+  buildDemoCharacterExtract,
+  buildDemoLoreExtract,
+  buildLoreExtractPrompt,
+  parseCharacterExtractResponse,
+  parseLoreExtractResponse,
+} from '../src/core/smartExtractors';
+import {
+  LOREBOOK_PRESETS,
+  LORE_PRESET_CATEGORIES,
+  presetToLorebookEntry,
+} from '../src/store/lorebookPresets';
 
 // ============================================================================
 // Shared Test Fixtures
@@ -1645,5 +1658,139 @@ describe('v1.1.0 Upgrades (Blank/Adult Templates, Unconstrained Control, Live Pi
       JSON.stringify({ models: [{ name: 'qwen3.6:27b' }] }),
     );
     expect(parsedOllama).toEqual(['qwen3.6:27b']);
+  });
+});
+
+// ============================================================================
+// 10. v1.2.0 Upgrades: 300+ Lorebook Presets, AI World & Character Extractors
+// ============================================================================
+describe('v1.2.0 Upgrades (300+ Lorebook Presets, AI World Summarizer & Character Auto-Fill)', () => {
+  it('ships >= 300 unique Lorebook presets covering 1970-2025 every 5 years, ancient dynasties, western fantasy, and magic worlds', () => {
+    expect(LOREBOOK_PRESETS.length).toBeGreaterThanOrEqual(300);
+    expect(LORE_PRESET_CATEGORIES.length).toBeGreaterThanOrEqual(7);
+
+    const uniqueIds = new Set(LOREBOOK_PRESETS.map((p) => p.id));
+    expect(uniqueIds.size).toBe(LOREBOOK_PRESETS.length);
+
+    const expectedEras = [
+      '1970年',
+      '1975年',
+      '1980年',
+      '1985年',
+      '1990年',
+      '1995年',
+      '2000年',
+      '2005年',
+      '2010年',
+      '2015年',
+      '2020年',
+      '2025年',
+    ];
+    const eraPresets = LOREBOOK_PRESETS.filter((p) => p.category === 'era_1970_2025');
+    for (const era of expectedEras) {
+      expect(
+        eraPresets.some((p) => p.subTag.includes(era.replace('年', '')) || p.title.includes(era.replace('年', ''))),
+      ).toBe(true);
+    }
+
+    expect(LOREBOOK_PRESETS.filter((p) => p.category === 'ancient_dynasty').length).toBeGreaterThanOrEqual(40);
+    expect(LOREBOOK_PRESETS.filter((p) => p.category === 'western_fantasy').length).toBeGreaterThanOrEqual(40);
+    expect(LOREBOOK_PRESETS.filter((p) => p.category === 'magic_system').length).toBeGreaterThanOrEqual(40);
+
+    const converted = presetToLorebookEntry(LOREBOOK_PRESETS[0]);
+    expect(converted.enabled).toBe(true);
+    expect(converted.id).toBe(`preset_${LOREBOOK_PRESETS[0].id}`);
+    expect(converted.title).toContain(LOREBOOK_PRESETS[0].title);
+    expect(converted.primaryKeys.length).toBeGreaterThan(0);
+  });
+
+  it('summarizes free-form world passages into structured Lorebook entries (LLM parser + demo fallback)', () => {
+    const msgs = buildLoreExtractPrompt(
+      '大渊王朝实行铁盐官营，私炼精铁者株连三族；黑市通行「霜银币」，一枚可换三斗糙米。',
+      '悬疑权谋',
+    );
+    expect(msgs).toHaveLength(2);
+    expect(msgs[1].content).toContain('霜银币');
+
+    const noisyLlmJson = [
+      '<think>拆分为两条结构化词条</think>',
+      '```json',
+      '{',
+      '  "entries": [',
+      '    {"title": "大渊铁盐官营法", "primaryKeys": ["铁盐", "官营", "私炼"], "priority": 88, "content": "大渊王朝铁盐归官府专卖，私炼精铁按谋逆论处。"},',
+      '    {"title": "黑市霜银币物价", "primaryKeys": ["霜银币", "黑市", "糙米"], "priority": 76, "content": "黑市硬通货为霜银币，一枚可易三斗糙米。",},',
+      '  ]',
+      '}',
+      '```',
+    ].join('\n');
+
+    const parsed = parseLoreExtractResponse(noisyLlmJson);
+    expect(parsed.ok).toBe(true);
+    expect(parsed.entries).toHaveLength(2);
+    expect(parsed.entries[0].title).toBe('大渊铁盐官营法');
+    expect(parsed.entries[1].primaryKeys).toContain('霜银币');
+
+    const demo = buildDemoLoreExtract('「赤潮禁区」位于大陆东岸，凡入夜潮水泛红，普通船只无法靠岸。\n\n「守灯人协会」世代掌管岸边七座鲸油灯塔，负责辨识雾中幽灵船。');
+    expect(demo.ok).toBe(true);
+    expect(demo.entries).toHaveLength(2);
+  });
+
+  it('parses unstructured character bios into StaticPersonaAnchor with dynamic customSlots and compiles them into prompts', () => {
+    const bio =
+      '姓名：沈知微。别名：白鸦、沈老板。年龄：26岁。身份：旧书店老板，暗中是前朝秘阁守钥人。外貌：左眉尾有旧疤，常穿灰布长衫。能力：擅机关术与暗格解码。秘密：身上藏着开启地宫的半枚铜钥。“规矩是给活人定的，死人只认筹码。”';
+    const msgs = buildCharacterExtractPrompt(bio, '古风悬疑', ['林默']);
+    expect(msgs).toHaveLength(2);
+    expect(msgs[0].content).toContain('customSlots');
+
+    const llmReply = [
+      '```json',
+      '{',
+      '  "name": "沈知微",',
+      '  "aliases": ["白鸦", "沈老板"],',
+      '  "roleTier": "deuteragonist",',
+      '  "pinInLayer1": true,',
+      '  "coreDrive": "守住前朝秘阁遗册并查清同袍被害真相",',
+      '  "decisionHeuristic": "先估筹码与退路，绝不打无准备之仗",',
+      '  "negativeConstraints": {',
+      '    "behavioralTaboos": ["绝不为了自保出卖同袍"],',
+      '    "speechTaboos": ["人家", "讨厌啦"],',
+      '    "highArousalGuardrail": "遇险越危急语气越轻缓冷静"',
+      '  },',
+      '  "voiceFingerprint": { "sentenceRhythm": "短句留白", "lexicalStyle": "书卷气夹杂江湖暗语" },',
+      '  "voiceAnchors": [{ "situation": "谈判试探", "line": "规矩是给活人定的，死人只认筹码。", "subtext": "暗示对方亮出底牌" }],',
+      '  "customSlots": [',
+      '    { "key": "专精机关术", "value": "精通鲁班锁与前朝水银暗格拆解" },',
+      '    { "key": "秘密底牌", "value": "随身携带地宫半枚铜钥" }',
+      '  ],',
+      '  "initialDynamicState": { "locationDesc": "城南旧书店", "attire": "洗旧灰布长衫", "keyInventory": ["半枚铜钥"] }',
+      '}',
+      '```',
+    ].join('\n');
+
+    const parsed = parseCharacterExtractResponse(llmReply);
+    expect(parsed.ok).toBe(true);
+    expect(parsed.character.name).toBe('沈知微');
+    expect(parsed.character.customSlots).toHaveLength(2);
+    expect(parsed.character.customSlots![0].key).toBe('专精机关术');
+    expect(parsed.initialDynamicState?.locationDesc).toBe('城南旧书店');
+
+    // Demo fallback also populates dynamic customSlots
+    const demoParsed = buildDemoCharacterExtract(bio);
+    expect(demoParsed.ok).toBe(true);
+    expect(demoParsed.character.name).toBe('沈知微');
+    expect((demoParsed.character.customSlots ?? []).length).toBeGreaterThanOrEqual(4);
+
+    // Verify customSlots flow into compiled Layer 1 prompt!
+    const book = makeSampleBook();
+    book.characters.push(parsed.character);
+    const packet = compilePromptPacket({
+      book,
+      chapterId: 'ch_1',
+      ast: parseDirectiveInput('沈知微在书店里擦拭铜钥'),
+    });
+    const l1 = packet.messages.find((m) => m.layer === 'layer1')!;
+    expect(l1.content).toContain('专精机关术');
+    expect(l1.content).toContain('精通鲁班锁与前朝水银暗格拆解');
+    expect(l1.content).toContain('秘密底牌');
   });
 });

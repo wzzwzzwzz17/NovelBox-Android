@@ -1560,7 +1560,7 @@ export function SettingsModal() {
                   <span>开源非商用与本地优先声明</span>
                 </div>
                 <p class="mt-1" style={{ color: 'var(--nb-text-muted)' }}>
-                  NovelBox Android v1.0.0 遵循 <strong>PolyForm-Noncommercial-1.0.0</strong> 非商用源码可用协议。纯本地加密存储、BYOK 直连用户自选云端或本地推理引擎，零官方中转服务器、零书稿遥测上传、零内置违规越狱提示词。
+                  NovelBox Android v1.2.0 遵循 <strong>PolyForm-Noncommercial-1.0.0</strong> 非商用源码可用协议。纯本地加密存储、BYOK 直连用户自选云端或本地推理引擎，零官方中转服务器、零书稿遥测上传、零内置违规越狱提示词。
                 </p>
                 <div class="mt-1.5 flex items-center gap-1 text-[10.5px]" style={{ color: 'var(--nb-text-faint)' }}>
                   <Cpu size={11} />

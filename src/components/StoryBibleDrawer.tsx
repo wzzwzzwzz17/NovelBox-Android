@@ -11,6 +11,7 @@ import {
   AlertOctagon,
   AlertTriangle,
   BookMarked,
+  BookOpen,
   Check,
   CheckSquare,
   ChevronDown,
@@ -20,6 +21,7 @@ import {
   Flame,
   Heart,
   Library,
+  Loader2,
   Pin,
   Plus,
   RefreshCw,
@@ -32,26 +34,37 @@ import {
   Wand2,
   X,
 } from 'lucide-preact';
-import type { LorebookEntry, StaticPersonaAnchor } from '../core/schema';
+import type {
+  CharacterDynamicState,
+  CustomPersonaSlot,
+  LorebookEntry,
+  StaticPersonaAnchor,
+} from '../core/schema';
+import { LorebookPresetModal } from './LorebookPresetModal';
 import {
   activeBook,
   activeChapter,
   analysisByVersionId,
   analyzingVersionId,
+  batchImportLorebookEntries,
   currentDynamicStates,
   decideStateDelta,
   deleteCharacter,
   deleteLorebookEntry,
+  extractCharacterFromBioWithAi,
+  extractLoreFromPassageWithAi,
   lastCompiledPacket,
   lastL1OocIssues,
   latestActiveVersionId,
   openInlineRewrite,
   pendingDeltaCount,
+  primaryProvider,
   pushToast,
   rightDrawerOpen,
   rightDrawerTab,
   runL1OocCheck,
   runPostTurnAnalysis,
+  settings,
   updateActiveBook,
   updateActiveChapter,
   updateCurrentCharacterDynamicState,
@@ -101,6 +114,7 @@ function createBlankCharacter(): StaticPersonaAnchor {
       addressMatrix: {},
     },
     voiceAnchors: [],
+    customSlots: [],
   };
 }
 
@@ -140,12 +154,91 @@ export function StoryBibleDrawer() {
     book?.characters[0]?.id ?? null,
   );
   const [editingChar, setEditingChar] = useState<StaticPersonaAnchor | null>(null);
+  const [showAiBioBox, setShowAiBioBox] = useState(true);
+  const [aiBioText, setAiBioText] = useState('');
+  const [aiBioLoading, setAiBioLoading] = useState(false);
+  const [pendingInitDynState, setPendingInitDynState] =
+    useState<Partial<CharacterDynamicState> | undefined>(undefined);
   const [newInjuryPart, setNewInjuryPart] = useState('');
   const [newInjuryLimit, setNewInjuryLimit] = useState('');
   const [newBlindSpot, setNewBlindSpot] = useState('');
 
   // Lorebook tab local states
   const [editingLore, setEditingLore] = useState<LorebookEntry | null>(null);
+  const [showAiLoreBox, setShowAiLoreBox] = useState(false);
+  const [aiLorePassage, setAiLorePassage] = useState('');
+  const [aiLoreLoading, setAiLoreLoading] = useState(false);
+  const [aiLorePreview, setAiLorePreview] = useState<LorebookEntry[]>([]);
+  const [presetLibraryOpen, setPresetLibraryOpen] = useState(false);
+
+  const isDemoMode = settings.value.demoMockMode;
+  const activeEngine = primaryProvider.value;
+
+  const handleAiExtractCharacter = async () => {
+    if (!editingChar) return;
+    const raw = aiBioText.trim();
+    if (!raw) {
+      pushToast('请先粘贴一大段角色设定或人物小传', 'warn');
+      return;
+    }
+    setAiBioLoading(true);
+    try {
+      const res = await extractCharacterFromBioWithAi(raw, editingChar.id);
+      if (!res.ok) {
+        pushToast(res.warnings[0] || 'AI 识别失败，请检查模型配置或重试', 'error', 4000);
+        return;
+      }
+      setEditingChar({
+        ...res.character,
+        id: editingChar.id,
+        personaVersion: editingChar.personaVersion,
+      });
+      setPendingInitDynState(res.initialDynamicState);
+      const slotCount = res.character.customSlots?.length ?? 0;
+      pushToast(
+        `AI 已填妥「${res.character.name || '角色'}」并按需新增 ${slotCount} 个专属槽位！`,
+        'success',
+        3600,
+      );
+      if (res.warnings.length > 0) {
+        pushToast(res.warnings[0], 'warn', 3500);
+      }
+    } catch (err) {
+      pushToast(
+        `AI 识别失败：${err instanceof Error ? err.message : String(err)}`,
+        'error',
+        4500,
+      );
+    } finally {
+      setAiBioLoading(false);
+    }
+  };
+
+  const handleAiExtractLore = async () => {
+    const raw = aiLorePassage.trim();
+    if (!raw) {
+      pushToast('请先输入一段世界观设定行文', 'warn');
+      return;
+    }
+    setAiLoreLoading(true);
+    try {
+      const res = await extractLoreFromPassageWithAi(raw);
+      if (!res.ok || res.entries.length === 0) {
+        pushToast(res.warnings[0] || 'AI 提炼失败，请检查模型配置或重试', 'error', 4000);
+        return;
+      }
+      setAiLorePreview(res.entries);
+      pushToast(`AI 已从行文中提炼概括出 ${res.entries.length} 条结构化世界书！`, 'success');
+    } catch (err) {
+      pushToast(
+        `AI 提炼失败：${err instanceof Error ? err.message : String(err)}`,
+        'error',
+        4500,
+      );
+    } finally {
+      setAiLoreLoading(false);
+    }
+  };
 
   if (!book) return null;
 
@@ -573,16 +666,112 @@ export function StoryBibleDrawer() {
                     <span class="text-[13.5px] font-bold">
                       {book.characters.some((c) => c.id === editingChar.id)
                         ? `编辑角色：${editingChar.name}`
-                        : '新建角色静态锚点'}
+                        : '新建角色档案'}
                     </span>
                     <button
                       type="button"
-                      onClick={() => setEditingChar(null)}
+                      onClick={() => {
+                        setEditingChar(null);
+                        setPendingInitDynState(undefined);
+                      }}
                       class="text-[12px]"
                       style={{ color: 'var(--nb-text-muted)' }}
                     >
                       返回列表
                     </button>
+                  </div>
+
+                  {/* AI One-Click Bio Parser + Dynamic Custom Slots Generator */}
+                  <div
+                    class="rounded-2xl border p-3"
+                    style={{
+                      backgroundColor: 'var(--nb-accent-soft)',
+                      borderColor: 'var(--nb-accent)',
+                    }}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => setShowAiBioBox(!showAiBioBox)}
+                      class="flex w-full items-center justify-between text-left"
+                    >
+                      <span
+                        class="flex items-center gap-1.5 text-[12.5px] font-bold"
+                        style={{ color: 'var(--nb-accent)' }}
+                      >
+                        <Sparkles size={14} />
+                        <span>AI 大模型一键识别大段人设（自动填表 + 按需增槽）</span>
+                      </span>
+                      {showAiBioBox ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+                    </button>
+
+                    {showAiBioBox && (
+                      <div class="mt-2.5 space-y-2">
+                        <p class="text-[11px] leading-relaxed" style={{ color: 'var(--nb-text-muted)' }}>
+                          直接粘贴整段人物小传、聊天草稿或小说设定，AI 会自动填充所有字段，并按题材与角色特点<strong>动态新增专属槽位</strong>（如外貌/境界/魔法学派/义体/秘密软肋等），无需逐一手动填空。
+                        </p>
+                        <textarea
+                          rows={4}
+                          value={aiBioText}
+                          onInput={(e) => setAiBioText((e.target as HTMLTextAreaElement).value)}
+                          placeholder="示例：沈知微，26岁，代号白鸦，表面是老城旧书店老板，实为前朝秘阁最后一位守钥人。身材清瘦、左眉尾有旧刀疤，常穿洗旧灰布长衫。极度克制护短，绝不会为活命出卖同袍，口癖从不撒娇求饶……"
+                          class="w-full rounded-xl border p-2.5 text-[12px] leading-relaxed outline-none"
+                          style={{
+                            backgroundColor: 'var(--nb-surface)',
+                            borderColor: 'var(--nb-border-strong)',
+                          }}
+                        />
+                        <div class="flex items-center justify-between gap-2">
+                          <span class="truncate text-[10.5px]" style={{ color: 'var(--nb-text-muted)' }}>
+                            {isDemoMode
+                              ? '演示模式：本地智能解析（关闭演示即连实时 API）'
+                              : `引擎：${activeEngine?.name ?? '主模型'} (${activeEngine?.model ?? ''})`}
+                          </span>
+                          <button
+                            type="button"
+                            disabled={aiBioLoading}
+                            onClick={() => void handleAiExtractCharacter()}
+                            class="flex shrink-0 items-center gap-1.5 rounded-xl px-3 py-1.5 text-[12px] font-bold disabled:opacity-60"
+                            style={{
+                              backgroundColor: 'var(--nb-accent)',
+                              color: 'var(--nb-accent-fg)',
+                            }}
+                          >
+                            {aiBioLoading ? (
+                              <Loader2 size={13} class="animate-spin" />
+                            ) : (
+                              <Wand2 size={13} />
+                            )}
+                            <span>{aiBioLoading ? 'AI 识别填充中…' : '一键识别并填表'}</span>
+                          </button>
+                        </div>
+                        {pendingInitDynState &&
+                          (pendingInitDynState.attire ||
+                            pendingInitDynState.locationDesc ||
+                            pendingInitDynState.surfaceMask ||
+                            pendingInitDynState.innerTruth) && (
+                            <div
+                              class="rounded-xl px-2.5 py-1.5 text-[10.5px]"
+                              style={{
+                                backgroundColor: 'var(--nb-success-bg)',
+                                color: 'var(--nb-success)',
+                              }}
+                            >
+                              ✓ 已同步提取初始动态状态（
+                              {[
+                                pendingInitDynState.locationDesc && '地点',
+                                pendingInitDynState.attire && '外貌衣着',
+                                pendingInitDynState.surfaceMask && '表面伪装',
+                                pendingInitDynState.innerTruth && '内心状态',
+                                (pendingInitDynState.keyInventory?.length ?? 0) > 0 && '随身物',
+                                (pendingInitDynState.injuries?.length ?? 0) > 0 && '初始伤势',
+                              ]
+                                .filter(Boolean)
+                                .join(' / ')}
+                              ），保存角色时自动写入。
+                            </div>
+                          )}
+                      </div>
+                    )}
                   </div>
 
                   <div class="grid grid-cols-2 gap-2">
@@ -794,32 +983,188 @@ export function StoryBibleDrawer() {
                     />
                   </div>
 
-                  <div>
-                    <label class="text-[11px] font-semibold" style={{ color: 'var(--nb-text-muted)' }}>
-                      声线与句式指纹
-                    </label>
-                    <input
-                      type="text"
-                      value={editingChar.voiceFingerprint.sentenceRhythm}
-                      onInput={(e) =>
-                        setEditingChar({
-                          ...editingChar,
-                          voiceFingerprint: {
-                            ...editingChar.voiceFingerprint,
-                            sentenceRhythm: (e.target as HTMLInputElement).value,
-                          },
-                        })
-                      }
-                      placeholder="句式节奏…"
-                      class="mt-1 w-full rounded-xl border px-2.5 py-1.5 text-[12px] outline-none"
-                      style={{ backgroundColor: 'var(--nb-bg)', borderColor: 'var(--nb-border-strong)' }}
-                    />
+                  <div class="grid grid-cols-1 gap-2">
+                    <div>
+                      <label class="text-[11px] font-semibold" style={{ color: 'var(--nb-text-muted)' }}>
+                        声线与句式节奏
+                      </label>
+                      <input
+                        type="text"
+                        value={editingChar.voiceFingerprint.sentenceRhythm}
+                        onInput={(e) =>
+                          setEditingChar({
+                            ...editingChar,
+                            voiceFingerprint: {
+                              ...editingChar.voiceFingerprint,
+                              sentenceRhythm: (e.target as HTMLInputElement).value,
+                            },
+                          })
+                        }
+                        placeholder="句式长短、停顿习惯…"
+                        class="mt-1 w-full rounded-xl border px-2.5 py-1.5 text-[12px] outline-none"
+                        style={{ backgroundColor: 'var(--nb-bg)', borderColor: 'var(--nb-border-strong)' }}
+                      />
+                    </div>
+                    <div>
+                      <label class="text-[11px] font-semibold" style={{ color: 'var(--nb-text-muted)' }}>
+                        用词时代感与语域风格
+                      </label>
+                      <input
+                        type="text"
+                        value={editingChar.voiceFingerprint.lexicalStyle}
+                        onInput={(e) =>
+                          setEditingChar({
+                            ...editingChar,
+                            voiceFingerprint: {
+                              ...editingChar.voiceFingerprint,
+                              lexicalStyle: (e.target as HTMLInputElement).value,
+                            },
+                          })
+                        }
+                        placeholder="例如：冷峻克制、医学隐喻、半文言官腔…"
+                        class="mt-1 w-full rounded-xl border px-2.5 py-1.5 text-[12px] outline-none"
+                        style={{ backgroundColor: 'var(--nb-bg)', borderColor: 'var(--nb-border-strong)' }}
+                      />
+                    </div>
                   </div>
+
+                  {/* Dynamic Custom Persona Slots (AI-created or manual) */}
+                  <div
+                    class="space-y-2 rounded-2xl border p-3"
+                    style={{ backgroundColor: 'var(--nb-bg)', borderColor: 'var(--nb-border-strong)' }}
+                  >
+                    <div class="flex items-center justify-between">
+                      <div>
+                        <div class="text-[12px] font-bold">
+                          专属扩展槽位 ({(editingChar.customSlots ?? []).length})
+                        </div>
+                        <div class="text-[10.5px]" style={{ color: 'var(--nb-text-faint)' }}>
+                          AI 识别按需自动创建，也可随时自由增删；将自动注入人设提示词
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const nextSlot: CustomPersonaSlot = {
+                            id: `slot_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`,
+                            key: '',
+                            value: '',
+                          };
+                          setEditingChar({
+                            ...editingChar,
+                            customSlots: [...(editingChar.customSlots ?? []), nextSlot],
+                          });
+                        }}
+                        class="flex shrink-0 items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-semibold"
+                        style={{
+                          backgroundColor: 'var(--nb-surface)',
+                          borderColor: 'var(--nb-accent)',
+                          color: 'var(--nb-accent)',
+                        }}
+                      >
+                        <Plus size={11} />
+                        <span>加槽位</span>
+                      </button>
+                    </div>
+
+                    {(editingChar.customSlots ?? []).length === 0 ? (
+                      <div class="py-2 text-center text-[11px]" style={{ color: 'var(--nb-text-faint)' }}>
+                        暂无扩展槽位。可点击上方「一键识别并填表」让 AI 自动按题材生成，或点「+ 加槽位」手动添加。
+                      </div>
+                    ) : (
+                      <div class="space-y-2">
+                        {(editingChar.customSlots ?? []).map((slot, idx) => (
+                          <div
+                            key={slot.id}
+                            class="flex items-start gap-1.5 rounded-xl border p-2"
+                            style={{ backgroundColor: 'var(--nb-surface)', borderColor: 'var(--nb-border)' }}
+                          >
+                            <input
+                              type="text"
+                              value={slot.key}
+                              onInput={(e) => {
+                                const val = (e.target as HTMLInputElement).value;
+                                setEditingChar({
+                                  ...editingChar,
+                                  customSlots: (editingChar.customSlots ?? []).map((s, i) =>
+                                    i === idx ? { ...s, key: val } : s,
+                                  ),
+                                });
+                              }}
+                              placeholder="槽位名"
+                              class="w-24 shrink-0 rounded-lg border px-2 py-1 text-[11.5px] font-semibold outline-none"
+                              style={{ backgroundColor: 'var(--nb-bg)', borderColor: 'var(--nb-border)' }}
+                            />
+                            <textarea
+                              rows={2}
+                              value={slot.value}
+                              onInput={(e) => {
+                                const val = (e.target as HTMLTextAreaElement).value;
+                                setEditingChar({
+                                  ...editingChar,
+                                  customSlots: (editingChar.customSlots ?? []).map((s, i) =>
+                                    i === idx ? { ...s, value: val } : s,
+                                  ),
+                                });
+                              }}
+                              placeholder="槽位具体设定…"
+                              class="min-w-0 flex-1 rounded-lg border px-2 py-1 text-[11.5px] leading-snug outline-none"
+                              style={{ backgroundColor: 'var(--nb-bg)', borderColor: 'var(--nb-border)' }}
+                            />
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setEditingChar({
+                                  ...editingChar,
+                                  customSlots: (editingChar.customSlots ?? []).filter(
+                                    (_, i) => i !== idx,
+                                  ),
+                                })
+                              }
+                              class="mt-1 shrink-0 p-1 opacity-65 hover:opacity-100"
+                              style={{ color: 'var(--nb-danger)' }}
+                              title="删除此槽位"
+                            >
+                              <Trash2 size={12} />
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Voice Anchors Quick Preview if AI Extracted */}
+                  {editingChar.voiceAnchors.length > 0 && (
+                    <div
+                      class="rounded-xl border p-2.5 text-[11.5px]"
+                      style={{ backgroundColor: 'var(--nb-bg)', borderColor: 'var(--nb-border)' }}
+                    >
+                      <div class="mb-1 flex items-center justify-between font-bold" style={{ color: 'var(--nb-accent)' }}>
+                        <span>代表台词锚点 ({editingChar.voiceAnchors.length})</span>
+                        <button
+                          type="button"
+                          onClick={() => setEditingChar({ ...editingChar, voiceAnchors: [] })}
+                          class="text-[10.5px] font-normal underline"
+                          style={{ color: 'var(--nb-text-faint)' }}
+                        >
+                          清空
+                        </button>
+                      </div>
+                      {editingChar.voiceAnchors.map((va, idx) => (
+                        <div key={idx} class="mt-1 leading-snug" style={{ color: 'var(--nb-text-muted)' }}>
+                          <span class="font-semibold">[{va.situation}]</span> {va.line}
+                        </div>
+                      ))}
+                    </div>
+                  )}
 
                   <div class="flex gap-2 pt-1">
                     <button
                       type="button"
-                      onClick={() => setEditingChar(null)}
+                      onClick={() => {
+                        setEditingChar(null);
+                        setPendingInitDynState(undefined);
+                      }}
                       class="flex-1 rounded-xl py-2.5 text-[12.5px] font-semibold"
                       style={{ backgroundColor: 'var(--nb-surface-2)', color: 'var(--nb-text-muted)' }}
                     >
@@ -832,9 +1177,17 @@ export function StoryBibleDrawer() {
                           pushToast('请填写角色姓名', 'warn');
                           return;
                         }
-                        upsertCharacter(editingChar);
-                        setExpandedCharId(editingChar.id);
+                        const cleanedChar: StaticPersonaAnchor = {
+                          ...editingChar,
+                          customSlots: (editingChar.customSlots ?? [])
+                            .map((s) => ({ ...s, key: s.key.trim(), value: s.value.trim() }))
+                            .filter((s) => s.key && s.value),
+                        };
+                        upsertCharacter(cleanedChar, pendingInitDynState);
+                        setExpandedCharId(cleanedChar.id);
                         setEditingChar(null);
+                        setPendingInitDynState(undefined);
+                        setAiBioText('');
                       }}
                       class="flex-1 rounded-xl py-2.5 text-[12.5px] font-bold"
                       style={{ backgroundColor: 'var(--nb-accent)', color: 'var(--nb-accent-fg)' }}
@@ -845,19 +1198,42 @@ export function StoryBibleDrawer() {
                 </div>
               ) : (
                 <>
-                  <div class="flex items-center justify-between">
-                    <span class="text-[12px]" style={{ color: 'var(--nb-text-muted)' }}>
-                      静态锚点 + 当前定稿版本 1:1 动态状态
+                  <div class="flex items-center justify-between gap-2">
+                    <span class="text-[11.5px]" style={{ color: 'var(--nb-text-muted)' }}>
+                      静态锚点 + AI 智能建档
                     </span>
-                    <button
-                      type="button"
-                      onClick={() => setEditingChar(createBlankCharacter())}
-                      class="flex items-center gap-1 rounded-xl px-2.5 py-1.5 text-[11.5px] font-semibold"
-                      style={{ backgroundColor: 'var(--nb-accent)', color: 'var(--nb-accent-fg)' }}
-                    >
-                      <UserPlus size={12} />
-                      <span>新建角色</span>
-                    </button>
+                    <div class="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingChar(createBlankCharacter());
+                          setPendingInitDynState(undefined);
+                          setShowAiBioBox(true);
+                        }}
+                        class="flex items-center gap-1 rounded-xl border px-2.5 py-1.5 text-[11.5px] font-semibold"
+                        style={{
+                          backgroundColor: 'var(--nb-accent-soft)',
+                          borderColor: 'var(--nb-accent)',
+                          color: 'var(--nb-accent)',
+                        }}
+                      >
+                        <Sparkles size={12} />
+                        <span>AI 识别建档</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingChar(createBlankCharacter());
+                          setPendingInitDynState(undefined);
+                          setShowAiBioBox(false);
+                        }}
+                        class="flex items-center gap-1 rounded-xl px-2.5 py-1.5 text-[11.5px] font-semibold"
+                        style={{ backgroundColor: 'var(--nb-accent)', color: 'var(--nb-accent-fg)' }}
+                      >
+                        <UserPlus size={12} />
+                        <span>新建</span>
+                      </button>
+                    </div>
                   </div>
 
                   {book.characters.map((char) => {
@@ -903,6 +1279,17 @@ export function StoryBibleDrawer() {
                                   >
                                     <Pin size={9} />
                                     L1常驻
+                                  </span>
+                                )}
+                                {(char.customSlots?.length ?? 0) > 0 && (
+                                  <span
+                                    class="rounded px-1 py-0.5 text-[9.5px] font-semibold"
+                                    style={{
+                                      backgroundColor: 'var(--nb-accent-soft)',
+                                      color: 'var(--nb-accent)',
+                                    }}
+                                  >
+                                    +{char.customSlots!.length}槽
                                   </span>
                                 )}
                               </div>
@@ -970,6 +1357,22 @@ export function StoryBibleDrawer() {
                                     声线范例台词：
                                   </div>
                                   {char.voiceAnchors[0].line}
+                                </div>
+                              )}
+                              {(char.customSlots?.length ?? 0) > 0 && (
+                                <div
+                                  class="space-y-1 rounded-lg border p-2 text-[11.5px]"
+                                  style={{ backgroundColor: 'var(--nb-bg)', borderColor: 'var(--nb-border)' }}
+                                >
+                                  <div class="text-[10.5px] font-bold" style={{ color: 'var(--nb-accent)' }}>
+                                    专属扩展槽位（{char.customSlots!.length}）
+                                  </div>
+                                  {char.customSlots!.map((slot) => (
+                                    <div key={slot.id} class="leading-snug">
+                                      <strong>{slot.key}：</strong>
+                                      <span style={{ color: 'var(--nb-text-muted)' }}>{slot.value}</span>
+                                    </div>
+                                  ))}
                                 </div>
                               )}
                             </div>
@@ -1389,20 +1792,213 @@ export function StoryBibleDrawer() {
                 </div>
               ) : (
                 <>
-                  <div class="flex items-center justify-between">
-                    <span class="text-[12px]" style={{ color: 'var(--nb-text-muted)' }}>
-                      关键词触发召回 · 排序稳定不破缓存
-                    </span>
+                  {/* Lorebook Action Bar: 300+ Preset Library + AI Passage Summarizer + Manual Add */}
+                  <div class="grid grid-cols-3 gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setPresetLibraryOpen(true)}
+                      class="flex items-center justify-center gap-1 rounded-xl border py-2 text-[11.5px] font-bold"
+                      style={{
+                        backgroundColor: 'var(--nb-accent-soft)',
+                        borderColor: 'var(--nb-accent)',
+                        color: 'var(--nb-accent)',
+                      }}
+                    >
+                      <BookOpen size={12} />
+                      <span>300+预设库</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setShowAiLoreBox(!showAiLoreBox)}
+                      class="flex items-center justify-center gap-1 rounded-xl border py-2 text-[11.5px] font-bold"
+                      style={{
+                        backgroundColor: showAiLoreBox ? 'var(--nb-accent)' : 'var(--nb-surface-2)',
+                        borderColor: showAiLoreBox ? 'var(--nb-accent)' : 'var(--nb-border-strong)',
+                        color: showAiLoreBox ? 'var(--nb-accent-fg)' : 'var(--nb-text)',
+                      }}
+                    >
+                      <Sparkles size={12} />
+                      <span>AI行文提炼</span>
+                    </button>
                     <button
                       type="button"
                       onClick={() => setEditingLore(createBlankLore())}
-                      class="flex items-center gap-1 rounded-xl px-2.5 py-1.5 text-[11.5px] font-semibold"
+                      class="flex items-center justify-center gap-1 rounded-xl py-2 text-[11.5px] font-bold"
                       style={{ backgroundColor: 'var(--nb-accent)', color: 'var(--nb-accent-fg)' }}
                     >
                       <Plus size={12} />
-                      <span>新增条目</span>
+                      <span>手写条目</span>
                     </button>
                   </div>
+
+                  {/* AI World Passage -> Structured Lorebook Summarizer Panel */}
+                  {showAiLoreBox && (
+                    <div
+                      class="space-y-2.5 rounded-2xl border p-3 nb-anim-fade"
+                      style={{
+                        backgroundColor: 'var(--nb-bg)',
+                        borderColor: 'var(--nb-accent)',
+                      }}
+                    >
+                      <div class="flex items-center justify-between">
+                        <span
+                          class="flex items-center gap-1.5 text-[12.5px] font-bold"
+                          style={{ color: 'var(--nb-accent)' }}
+                        >
+                          <Sparkles size={14} />
+                          <span>自由行文 → AI 总结概括世界书</span>
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setShowAiLoreBox(false)}
+                          style={{ color: 'var(--nb-text-muted)' }}
+                        >
+                          <X size={14} />
+                        </button>
+                      </div>
+                      <p class="text-[11px] leading-relaxed" style={{ color: 'var(--nb-text-muted)' }}>
+                        写一段或多段世界观构思（势力格局、时代风貌、货币物价、魔法规则、地理禁忌等），大模型将自动浓缩提炼并拆分为带触发关键词的世界书词条。
+                      </p>
+                      <textarea
+                        rows={5}
+                        value={aiLorePassage}
+                        onInput={(e) => setAiLorePassage((e.target as HTMLTextAreaElement).value)}
+                        placeholder="在此自由行文你的世界设定，例如：大靖年间朝廷推行海禁，私贩硫磺者满门抄斩；沿海渔村通行剪边银角，一两纹银可买稻米两石。传闻黑礁岛海底埋有前朝沉船与寒铁古碑……"
+                        class="w-full rounded-xl border p-2.5 text-[12px] leading-relaxed outline-none"
+                        style={{
+                          backgroundColor: 'var(--nb-surface)',
+                          borderColor: 'var(--nb-border-strong)',
+                        }}
+                      />
+                      <div class="flex items-center justify-between gap-2">
+                        <span class="truncate text-[10.5px]" style={{ color: 'var(--nb-text-faint)' }}>
+                          {isDemoMode
+                            ? '演示模式：本地智能提炼'
+                            : `引擎：${activeEngine?.name ?? '主模型'}`}
+                        </span>
+                        <button
+                          type="button"
+                          disabled={aiLoreLoading}
+                          onClick={() => void handleAiExtractLore()}
+                          class="flex shrink-0 items-center gap-1.5 rounded-xl px-3 py-1.5 text-[12px] font-bold disabled:opacity-60"
+                          style={{
+                            backgroundColor: 'var(--nb-accent)',
+                            color: 'var(--nb-accent-fg)',
+                          }}
+                        >
+                          {aiLoreLoading ? (
+                            <Loader2 size={13} class="animate-spin" />
+                          ) : (
+                            <Wand2 size={13} />
+                          )}
+                          <span>{aiLoreLoading ? 'AI 总结提炼中…' : 'AI 生成世界书'}</span>
+                        </button>
+                      </div>
+
+                      {aiLorePreview.length > 0 && (
+                        <div class="space-y-2 border-t pt-2.5" style={{ borderColor: 'var(--nb-border)' }}>
+                          <div class="flex items-center justify-between">
+                            <span class="text-[11.5px] font-bold" style={{ color: 'var(--nb-success)' }}>
+                              已提炼 {aiLorePreview.length} 条世界书预览
+                            </span>
+                            <div class="flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => setAiLorePreview([])}
+                                class="text-[11px]"
+                                style={{ color: 'var(--nb-text-faint)' }}
+                              >
+                                清空
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  batchImportLorebookEntries(aiLorePreview);
+                                  setAiLorePreview([]);
+                                  setAiLorePassage('');
+                                }}
+                                class="rounded-lg px-2.5 py-1 text-[11px] font-bold"
+                                style={{
+                                  backgroundColor: 'var(--nb-success)',
+                                  color: '#fff',
+                                }}
+                              >
+                                一键全部导入
+                              </button>
+                            </div>
+                          </div>
+
+                          {aiLorePreview.map((item, idx) => (
+                            <div
+                              key={item.id}
+                              class="space-y-1.5 rounded-xl border p-2.5 text-[11.5px]"
+                              style={{
+                                backgroundColor: 'var(--nb-surface)',
+                                borderColor: 'var(--nb-border)',
+                              }}
+                            >
+                              <div class="flex items-center justify-between gap-2">
+                                <span class="font-bold">{item.title}</span>
+                                <div class="flex shrink-0 items-center gap-1.5">
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      upsertLorebookEntry(item);
+                                      setAiLorePreview((prev) => prev.filter((_, i) => i !== idx));
+                                    }}
+                                    class="rounded-md px-2 py-0.5 text-[10.5px] font-semibold"
+                                    style={{
+                                      backgroundColor: 'var(--nb-accent-soft)',
+                                      color: 'var(--nb-accent)',
+                                    }}
+                                  >
+                                    导入
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setEditingLore(item);
+                                      setAiLorePreview((prev) => prev.filter((_, i) => i !== idx));
+                                    }}
+                                    class="text-[10.5px]"
+                                    style={{ color: 'var(--nb-text-muted)' }}
+                                  >
+                                    精修
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setAiLorePreview((prev) => prev.filter((_, i) => i !== idx))
+                                    }
+                                    style={{ color: 'var(--nb-danger)' }}
+                                  >
+                                    <X size={12} />
+                                  </button>
+                                </div>
+                              </div>
+                              <div class="flex flex-wrap gap-1">
+                                {item.primaryKeys.map((k) => (
+                                  <span
+                                    key={k}
+                                    class="rounded px-1.5 py-0.5 text-[10px]"
+                                    style={{
+                                      backgroundColor: 'var(--nb-surface-2)',
+                                      color: 'var(--nb-text-muted)',
+                                    }}
+                                  >
+                                    {k}
+                                  </span>
+                                ))}
+                              </div>
+                              <p class="leading-relaxed" style={{ color: 'var(--nb-text-muted)' }}>
+                                {item.content}
+                              </p>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
 
                   {book.lorebook.map((entry) => {
                     const wasRecalled = lastPacket?.activeLoreIds.includes(entry.id);
@@ -1742,6 +2338,12 @@ export function StoryBibleDrawer() {
           )}
         </div>
       </aside>
+
+      {/* 300+ Preset Lorebook Library Modal */}
+      <LorebookPresetModal
+        open={presetLibraryOpen}
+        onClose={() => setPresetLibraryOpen(false)}
+      />
     </div>
   );
 }

@@ -320,7 +320,7 @@ export const PlatformBridge = {
       sqlcipherVersion: 'browser-localStorage',
       fts5Enabled: false,
       keystoreEncrypted: false,
-      appVersion: '1.0.0',
+      appVersion: '1.2.0',
     };
   },
 

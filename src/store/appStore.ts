@@ -58,6 +58,16 @@ import {
   parsePostTurnAnalysisResponse,
   shouldRunPostTurnAnalyzer,
 } from '../core/postTurnAnalyzer';
+import {
+  buildCharacterExtractPrompt,
+  buildDemoCharacterExtract,
+  buildDemoLoreExtract,
+  buildLoreExtractPrompt,
+  parseCharacterExtractResponse,
+  parseLoreExtractResponse,
+  type CharacterExtractionResult,
+  type LoreExtractionResult,
+} from '../core/smartExtractors';
 import { PlatformBridge, type NativeSearchHit } from '../platform/bridge';
 import {
   BOOK_GENRE_TEMPLATES,
@@ -1114,32 +1124,72 @@ export function restoreOriginalAiProse(sceneId: string, versionId: string): void
 // Story Bible CRUD: Characters, Dynamic State, Lorebook, Checklist, Whitelist
 // ============================================================================
 
-export function upsertCharacter(char: StaticPersonaAnchor): void {
+export function upsertCharacter(
+  char: StaticPersonaAnchor,
+  initialDynamicState?: Partial<CharacterDynamicState>,
+): void {
+  const activeVid = latestActiveVersionId.value;
   updateActiveBook((b) => {
     const exists = b.characters.some((c) => c.id === char.id);
     const nextChars = exists
       ? b.characters.map((c) => (c.id === char.id ? { ...char, personaVersion: c.personaVersion + 1 } : c))
       : [...b.characters, char];
     const nextBaseline = { ...b.baselineState };
-    if (!nextBaseline[char.id]) {
-      nextBaseline[char.id] = {
-        characterId: char.id,
-        storyTimeLabel: '',
-        locationId: '',
-        locationDesc: '未设定',
-        injuries: [],
-        attire: '',
-        conditionTags: [],
-        keyInventory: [],
-        surfaceMask: '',
-        innerTruth: '',
-        arousalLevel: 1,
-        relationships: {},
-        knownOrSuspected: [],
-        activeBlindSpots: [],
+    const existingBase = nextBaseline[char.id] ?? {
+      characterId: char.id,
+      storyTimeLabel: '',
+      locationId: '',
+      locationDesc: '未设定',
+      injuries: [],
+      attire: '',
+      conditionTags: [],
+      keyInventory: [],
+      surfaceMask: '',
+      innerTruth: '',
+      arousalLevel: 1,
+      relationships: {},
+      knownOrSuspected: [],
+      activeBlindSpots: [],
+    };
+    const mergedBase: CharacterDynamicState = initialDynamicState
+      ? {
+          ...existingBase,
+          ...(initialDynamicState.locationDesc ? { locationDesc: initialDynamicState.locationDesc } : {}),
+          ...(initialDynamicState.attire ? { attire: initialDynamicState.attire } : {}),
+          ...(initialDynamicState.surfaceMask ? { surfaceMask: initialDynamicState.surfaceMask } : {}),
+          ...(initialDynamicState.innerTruth ? { innerTruth: initialDynamicState.innerTruth } : {}),
+          ...(initialDynamicState.keyInventory && initialDynamicState.keyInventory.length > 0
+            ? { keyInventory: initialDynamicState.keyInventory }
+            : {}),
+          ...(initialDynamicState.injuries && initialDynamicState.injuries.length > 0
+            ? { injuries: initialDynamicState.injuries }
+            : {}),
+        }
+      : existingBase;
+
+    nextBaseline[char.id] = mergedBase;
+
+    let nextSnapshots = b.versionSnapshots;
+    if (activeVid && b.versionSnapshots[activeVid] && (!exists || initialDynamicState)) {
+      const curSnap = b.versionSnapshots[activeVid];
+      nextSnapshots = {
+        ...b.versionSnapshots,
+        [activeVid]: {
+          ...curSnap,
+          characterStates: {
+            ...curSnap.characterStates,
+            [char.id]: mergedBase,
+          },
+        },
       };
     }
-    return { ...b, characters: nextChars, baselineState: nextBaseline };
+
+    return {
+      ...b,
+      characters: nextChars,
+      baselineState: nextBaseline,
+      versionSnapshots: nextSnapshots,
+    };
   });
   pushToast(`已保存角色「${char.name}」`, 'success');
 }
@@ -1230,6 +1280,48 @@ export function upsertLorebookEntry(entry: LorebookEntry): void {
     };
   });
   pushToast(`已保存世界书条目「${entry.title}」`, 'success');
+}
+
+export function batchImportLorebookEntries(entries: LorebookEntry[]): {
+  added: number;
+  skipped: number;
+} {
+  const book = activeBook.value;
+  if (!book || entries.length === 0) return { added: 0, skipped: 0 };
+
+  const existingTitles = new Set(book.lorebook.map((l) => l.title.trim().toLowerCase()));
+  const existingIds = new Set(book.lorebook.map((l) => l.id));
+  const toAdd: LorebookEntry[] = [];
+  let skipped = 0;
+
+  for (const raw of entries) {
+    const normTitle = raw.title.trim().toLowerCase();
+    if (!normTitle || existingTitles.has(normTitle)) {
+      skipped += 1;
+      continue;
+    }
+    existingTitles.add(normTitle);
+    const finalId = existingIds.has(raw.id) ? uid('lore_imp') : raw.id;
+    existingIds.add(finalId);
+    toAdd.push({ ...raw, id: finalId });
+  }
+
+  if (toAdd.length > 0) {
+    updateActiveBook((b) => ({
+      ...b,
+      lorebook: [...b.lorebook, ...toAdd],
+    }));
+    pushToast(
+      skipped > 0
+        ? `成功导入 ${toAdd.length} 条世界书（跳过 ${skipped} 条重复项）`
+        : `成功导入 ${toAdd.length} 条世界书设定`,
+      'success',
+    );
+  } else {
+    pushToast('所选世界书条目均已存在于当前作品中', 'info');
+  }
+
+  return { added: toAdd.length, skipped };
 }
 
 export function deleteLorebookEntry(entryId: string): void {
@@ -1877,6 +1969,163 @@ export async function fetchProviderModelsLive(
     const msg = err instanceof Error ? err.message : String(err);
     return { ok: false, models: [], error: msg.slice(0, 220) };
   }
+}
+
+// ============================================================================
+// AI Smart Extractors (v1.2.0): World Passage -> Lorebook & Bio -> Character
+// ============================================================================
+
+async function resolveWorkingUtilityProfile(): Promise<{
+  profile: ProviderProfile;
+  apiKey: string;
+}> {
+  const cfg = settings.value;
+  const candidates: ProviderProfile[] = [];
+  const primary = primaryProvider.value;
+  if (primary) candidates.push(primary);
+  const analyzer = cfg.providers.find((p) => p.id === cfg.routing.analyzerProfileId);
+  if (analyzer && !candidates.some((c) => c.id === analyzer.id)) candidates.push(analyzer);
+  for (const p of cfg.providers) {
+    if (!candidates.some((c) => c.id === p.id)) candidates.push(p);
+  }
+
+  for (const p of candidates) {
+    const key = ((await PlatformBridge.getApiKey(p.id)) ?? p.fallbackApiKey ?? '').trim();
+    if (p.isLocalFree || key.length > 0) {
+      return { profile: p, apiKey: key };
+    }
+  }
+
+  throw new Error(
+    `未检测到已配置 API Key 的模型引擎（请前往「设置 → 引擎」填写 API Key，或开启「离线演示模式」本地体验）`,
+  );
+}
+
+async function runUtilityLlmCompletion(
+  messages: CompiledMessage[],
+  maxTokens = 2400,
+): Promise<string> {
+  const { profile, apiKey } = await resolveWorkingUtilityProfile();
+  const built = buildProviderRequestBody(profile, messages, {
+    maxTokens,
+    stream: true,
+    apiKey,
+    temperatureOverride: 0.35,
+  });
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 90000);
+  let sseRemainder = '';
+  let assembled = '';
+  let rawAll = '';
+
+  try {
+    await PlatformBridge.streamHttp({
+      requestId: uid('extract'),
+      url: built.url,
+      method: 'POST',
+      headers: built.headers,
+      body: JSON.stringify(built.body),
+      timeoutMs: 90000,
+      signal: controller.signal,
+      onChunk: (rawChunk) => {
+        rawAll += rawChunk;
+        sseRemainder += rawChunk;
+        const lines = sseRemainder.split(/\r?\n/);
+        sseRemainder = lines.pop() ?? '';
+        for (const line of lines) {
+          const frame = parseSseLine(line, profile.backend);
+          if (!frame) continue;
+          if (frame.error) {
+            throw new Error(frame.error);
+          }
+          if (frame.textDelta) {
+            assembled += frame.textDelta;
+          }
+        }
+      },
+    });
+  } finally {
+    clearTimeout(timer);
+  }
+
+  if (sseRemainder.trim()) {
+    const tail = parseSseLine(sseRemainder, profile.backend);
+    if (tail?.textDelta) assembled += tail.textDelta;
+  }
+
+  if (assembled.trim()) {
+    return assembled;
+  }
+
+  // Fallback for non-SSE single JSON responses
+  if (rawAll.trim().startsWith('{')) {
+    try {
+      const obj = JSON.parse(rawAll) as Record<string, unknown>;
+      const choices = obj.choices as Array<{ message?: { content?: string } }> | undefined;
+      if (choices?.[0]?.message?.content) return choices[0].message.content;
+      const contentArr = obj.content as Array<{ text?: string }> | undefined;
+      if (contentArr?.[0]?.text) return contentArr[0].text;
+      const candidates = obj.candidates as
+        | Array<{ content?: { parts?: Array<{ text?: string }> } }>
+        | undefined;
+      if (candidates?.[0]?.content?.parts?.[0]?.text) {
+        return candidates[0].content.parts[0].text;
+      }
+    } catch {
+      // fall through
+    }
+  }
+
+  return rawAll;
+}
+
+export async function extractLoreFromPassageWithAi(
+  worldPassage: string,
+): Promise<LoreExtractionResult> {
+  const trimmed = worldPassage.trim();
+  if (!trimmed) {
+    return { ok: false, entries: [], warnings: ['请先输入一段世界观行文描述'] };
+  }
+
+  if (settings.value.demoMockMode) {
+    await sleep(450);
+    return buildDemoLoreExtract(trimmed);
+  }
+
+  const book = activeBook.value;
+  const bookHint = book
+    ? `书名《${book.title}》，题材：${book.genre || '通用'}。总大纲摘录：${book.baseOutlinePrompt.slice(0, 220)}`
+    : undefined;
+
+  const messages = buildLoreExtractPrompt(trimmed, bookHint);
+  const rawReply = await runUtilityLlmCompletion(messages, 2600);
+  return parseLoreExtractResponse(rawReply);
+}
+
+export async function extractCharacterFromBioWithAi(
+  rawBioText: string,
+  existingCharId?: string,
+): Promise<CharacterExtractionResult> {
+  const trimmed = rawBioText.trim();
+  if (!trimmed) {
+    return {
+      ok: false,
+      character: buildDemoCharacterExtract('', existingCharId).character,
+      warnings: ['请先粘贴一段角色设定或简介'],
+    };
+  }
+
+  if (settings.value.demoMockMode) {
+    await sleep(450);
+    return buildDemoCharacterExtract(trimmed, existingCharId);
+  }
+
+  const book = activeBook.value;
+  const existingNames = book?.characters.map((c) => c.name).filter(Boolean) ?? [];
+  const messages = buildCharacterExtractPrompt(trimmed, book?.genre, existingNames);
+  const rawReply = await runUtilityLlmCompletion(messages, 2800);
+  return parseCharacterExtractResponse(rawReply, existingCharId);
 }
 
 export function stopGeneration(gracefulSentenceEnd: boolean): void {
