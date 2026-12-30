@@ -1,0 +1,30 @@
+# Dependencies & Web build outputs
+node_modules/
+dist/
+.vite/
+*.local
+
+# Android generated & local machine configs
+android/.gradle/
+android/build/
+android/app/build/
+android/capacitor-cordova-android-plugins/build/
+android/local.properties
+android/app/src/main/assets/public/
+android/app/src/main/assets/capacitor.config.json
+android/app/src/main/res/xml/config.xml
+
+# Compiled release binaries (distributed via GitHub Releases)
+release/*.apk
+*.apk
+*.apks
+*.aab
+*.keystore
+*.jks
+
+# IDE & OS
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+*.log

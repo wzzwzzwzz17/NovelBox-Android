@@ -1,0 +1,38 @@
+{
+  "name": "novelbox-android",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "license": "PolyForm-Noncommercial-1.0.0",
+  "description": "NovelBox Android — Source-available, non-commercial, local-first BYOK all-genre AI novel writing workbench.",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "cap:sync": "npm run build && npx cap sync android",
+    "android:build": "npm run cap:sync && cd android && gradlew.bat assembleDebug"
+  },
+  "dependencies": {
+    "@capacitor/android": "^6.2.0",
+    "@capacitor/core": "^6.2.0",
+    "@codemirror/autocomplete": "^6.18.6",
+    "@codemirror/commands": "^6.8.1",
+    "@codemirror/state": "^6.5.2",
+    "@codemirror/view": "^6.36.5",
+    "@preact/signals": "^2.0.1",
+    "fast-diff": "^1.3.0",
+    "fflate": "^0.8.2",
+    "lucide-preact": "^0.475.0",
+    "preact": "^10.26.4"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^6.2.0",
+    "@preact/preset-vite": "^2.10.1",
+    "@tailwindcss/vite": "^4.0.14",
+    "tailwindcss": "^4.0.14",
+    "typescript": "^5.8.2",
+    "vite": "^6.2.2",
+    "vitest": "^3.0.9"
+  }
+}

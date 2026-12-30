@@ -1,0 +1,658 @@
+@import "tailwindcss";
+
+/* ============================================================================
+ * NovelBox Offline Bundled Chinese Literary Fonts (public/fonts -> /fonts)
+ * ============================================================================ */
+
+@font-face {
+  font-family: "LXGWWenKai";
+  src: url("/fonts/LXGWWenKaiLite-Regular.ttf") format("truetype");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "LXGWNeoZhiSong";
+  src: url("/fonts/LXGWNeoZhiSong.ttf") format("truetype");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "LXGWNeoXiHei";
+  src: url("/fonts/LXGWNeoXiHei.ttf") format("truetype");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+/* ============================================================================
+ * 6 Font Families
+ * ============================================================================ */
+
+:root,
+[data-font="wenkai"] {
+  --nb-font-prose: "LXGWWenKai", "Kaiti SC", "STKaiti", "KaiTi", "Noto Serif CJK SC", serif;
+}
+
+[data-font="zhisong"] {
+  --nb-font-prose: "LXGWNeoZhiSong", "Songti SC", "STSong", "Noto Serif CJK SC", Georgia, serif;
+}
+
+[data-font="xihei"] {
+  --nb-font-prose: "LXGWNeoXiHei", "PingFang SC", "Noto Sans CJK SC", "Microsoft YaHei", sans-serif;
+}
+
+[data-font="serif"] {
+  --nb-font-prose: "Noto Serif SC", "Source Han Serif SC", "Songti SC", "STSong", "SimSun", Georgia, serif;
+}
+
+[data-font="sans"] {
+  --nb-font-prose: "PingFang SC", "Hiragino Sans GB", "Noto Sans SC", "Microsoft YaHei", system-ui, -apple-system, sans-serif;
+}
+
+[data-font="mono"] {
+  --nb-font-prose: "JetBrains Mono", "Fira Code", "LXGWNeoXiHei", ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+:root {
+  --nb-font-ui: "LXGWNeoXiHei", "PingFang SC", "Noto Sans SC", system-ui, -apple-system, sans-serif;
+  --nb-prose-size: 18px;
+  --nb-prose-line-height: 1.9;
+  --nb-prose-para-gap: 14px;
+  --nb-prose-padding-x: 20px;
+}
+
+/* ============================================================================
+ * 8 Commercial-Grade Reading & Writing Themes
+ * ============================================================================ */
+
+/* 1. 纸白书卷 (paper) — Default Warm Editorial Ivory */
+:root,
+[data-theme="paper"] {
+  --nb-bg: #FBF9F5;
+  --nb-surface: #FFFFFF;
+  --nb-surface-2: #F3EFE7;
+  --nb-bar: rgba(251, 249, 245, 0.92);
+  --nb-text: #221F1B;
+  --nb-text-muted: #5F584F;
+  --nb-text-faint: #968E83;
+  --nb-border: #E8E1D5;
+  --nb-border-strong: #D6CCBC;
+  --nb-accent: #31597A;
+  --nb-accent-soft: rgba(49, 89, 122, 0.11);
+  --nb-accent-fg: #FFFFFF;
+  --nb-dialogue: #2D4F69;
+  --nb-hard-bg: rgba(79, 70, 229, 0.11);
+  --nb-hard-fg: #4338CA;
+  --nb-hard-border: rgba(79, 70, 229, 0.28);
+  --nb-soft-bg: rgba(217, 119, 6, 0.12);
+  --nb-soft-fg: #B45309;
+  --nb-soft-border: rgba(217, 119, 6, 0.30);
+  --nb-danger: #C53030;
+  --nb-danger-bg: rgba(197, 48, 48, 0.10);
+  --nb-success: #257A4F;
+  --nb-success-bg: rgba(37, 122, 79, 0.11);
+  --nb-warn: #B76E16;
+  --nb-warn-bg: rgba(183, 110, 22, 0.12);
+  --nb-shadow: 0 8px 28px rgba(34, 31, 27, 0.08);
+  --nb-texture-opacity: 0.032;
+  color-scheme: light;
+}
+
+/* 2. 羊皮古卷 (sepia) — Warm Antique Parchment */
+[data-theme="sepia"] {
+  --nb-bg: #F3EAD8;
+  --nb-surface: #FAF3E5;
+  --nb-surface-2: #E8DCC5;
+  --nb-bar: rgba(243, 234, 216, 0.93);
+  --nb-text: #33271C;
+  --nb-text-muted: #6C5843;
+  --nb-text-faint: #9B856D;
+  --nb-border: #DFD0B5;
+  --nb-border-strong: #CBB795;
+  --nb-accent: #8B4E24;
+  --nb-accent-soft: rgba(139, 78, 36, 0.13);
+  --nb-accent-fg: #FFFBF4;
+  --nb-dialogue: #6A3B1B;
+  --nb-hard-bg: rgba(88, 70, 175, 0.12);
+  --nb-hard-fg: #4C38A6;
+  --nb-hard-border: rgba(88, 70, 175, 0.28);
+  --nb-soft-bg: rgba(180, 95, 22, 0.14);
+  --nb-soft-fg: #92460E;
+  --nb-soft-border: rgba(180, 95, 22, 0.34);
+  --nb-danger: #B83227;
+  --nb-danger-bg: rgba(184, 50, 39, 0.11);
+  --nb-success: #2F6F47;
+  --nb-success-bg: rgba(47, 111, 71, 0.12);
+  --nb-warn: #A65E14;
+  --nb-warn-bg: rgba(166, 94, 20, 0.13);
+  --nb-shadow: 0 8px 28px rgba(51, 39, 28, 0.10);
+  --nb-texture-opacity: 0.045;
+  color-scheme: light;
+}
+
+/* 3. 竹韵护眼 (bamboo) — Serene Celadon Green */
+[data-theme="bamboo"] {
+  --nb-bg: #E7F0E6;
+  --nb-surface: #F3F8F2;
+  --nb-surface-2: #D8E6D6;
+  --nb-bar: rgba(231, 240, 230, 0.93);
+  --nb-text: #1C2B20;
+  --nb-text-muted: #4C6352;
+  --nb-text-faint: #7A9180;
+  --nb-border: #C8DAC6;
+  --nb-border-strong: #AEC7AC;
+  --nb-accent: #276947;
+  --nb-accent-soft: rgba(39, 105, 71, 0.12);
+  --nb-accent-fg: #F5FBF7;
+  --nb-dialogue: #1F5B3D;
+  --nb-hard-bg: rgba(67, 86, 198, 0.12);
+  --nb-hard-fg: #3447B3;
+  --nb-hard-border: rgba(67, 86, 198, 0.28);
+  --nb-soft-bg: rgba(190, 116, 18, 0.13);
+  --nb-soft-fg: #9A5B0B;
+  --nb-soft-border: rgba(190, 116, 18, 0.32);
+  --nb-danger: #BF3636;
+  --nb-danger-bg: rgba(191, 54, 54, 0.10);
+  --nb-success: #1E7546;
+  --nb-success-bg: rgba(30, 117, 70, 0.12);
+  --nb-warn: #A86512;
+  --nb-warn-bg: rgba(168, 101, 18, 0.12);
+  --nb-shadow: 0 8px 28px rgba(28, 43, 32, 0.08);
+  --nb-texture-opacity: 0.032;
+  color-scheme: light;
+}
+
+/* 4. 樱雪柔粉 (sakura) — Gentle Blossom Ivory */
+[data-theme="sakura"] {
+  --nb-bg: #FCF3F5;
+  --nb-surface: #FFFBFD;
+  --nb-surface-2: #F6E6EA;
+  --nb-bar: rgba(252, 243, 245, 0.93);
+  --nb-text: #312126;
+  --nb-text-muted: #70555E;
+  --nb-text-faint: #A48690;
+  --nb-border: #EDD7DD;
+  --nb-border-strong: #DFBDC7;
+  --nb-accent: #A54361;
+  --nb-accent-soft: rgba(165, 67, 97, 0.11);
+  --nb-accent-fg: #FFF9FB;
+  --nb-dialogue: #84314C;
+  --nb-hard-bg: rgba(99, 72, 212, 0.11);
+  --nb-hard-fg: #5135C4;
+  --nb-hard-border: rgba(99, 72, 212, 0.28);
+  --nb-soft-bg: rgba(202, 110, 32, 0.12);
+  --nb-soft-fg: #A15211;
+  --nb-soft-border: rgba(202, 110, 32, 0.30);
+  --nb-danger: #C53042;
+  --nb-danger-bg: rgba(197, 48, 66, 0.10);
+  --nb-success: #2C7A58;
+  --nb-success-bg: rgba(44, 122, 88, 0.11);
+  --nb-warn: #B26619;
+  --nb-warn-bg: rgba(178, 102, 25, 0.12);
+  --nb-shadow: 0 8px 28px rgba(49, 33, 38, 0.08);
+  --nb-texture-opacity: 0.025;
+  color-scheme: light;
+}
+
+/* 5. 墨水电纸 (eink) — High-Contrast Zero-Animation E-Ink */
+[data-theme="eink"] {
+  --nb-bg: #FFFFFF;
+  --nb-surface: #FFFFFF;
+  --nb-surface-2: #F2F2F2;
+  --nb-bar: #FFFFFF;
+  --nb-text: #000000;
+  --nb-text-muted: #2B2B2B;
+  --nb-text-faint: #595959;
+  --nb-border: #262626;
+  --nb-border-strong: #000000;
+  --nb-accent: #000000;
+  --nb-accent-soft: #EAEAEA;
+  --nb-accent-fg: #FFFFFF;
+  --nb-dialogue: #000000;
+  --nb-hard-bg: #EFEFEF;
+  --nb-hard-fg: #000000;
+  --nb-hard-border: #000000;
+  --nb-soft-bg: #F6F6F6;
+  --nb-soft-fg: #111111;
+  --nb-soft-border: #444444;
+  --nb-danger: #000000;
+  --nb-danger-bg: #E5E5E5;
+  --nb-success: #000000;
+  --nb-success-bg: #EFEFEF;
+  --nb-warn: #111111;
+  --nb-warn-bg: #ECECEC;
+  --nb-shadow: none;
+  --nb-texture-opacity: 0;
+  color-scheme: light;
+}
+
+[data-theme="eink"] *,
+[data-theme="eink"] *::before,
+[data-theme="eink"] *::after {
+  transition: none !important;
+  animation: none !important;
+  box-shadow: none !important;
+  backdrop-filter: none !important;
+}
+
+/* 6. 午夜深蓝 (midnight) — Deep Nocturne Slate */
+[data-theme="midnight"] {
+  --nb-bg: #0E1624;
+  --nb-surface: #152033;
+  --nb-surface-2: #1D2B42;
+  --nb-bar: rgba(14, 22, 36, 0.92);
+  --nb-text: #D9E2F0;
+  --nb-text-muted: #93A5C0;
+  --nb-text-faint: #627594;
+  --nb-border: #24354F;
+  --nb-border-strong: #32486B;
+  --nb-accent: #5FA3FA;
+  --nb-accent-soft: rgba(95, 163, 250, 0.16);
+  --nb-accent-fg: #091322;
+  --nb-dialogue: #93C5FD;
+  --nb-hard-bg: rgba(129, 140, 248, 0.18);
+  --nb-hard-fg: #A5B4FC;
+  --nb-hard-border: rgba(129, 140, 248, 0.36);
+  --nb-soft-bg: rgba(245, 158, 11, 0.18);
+  --nb-soft-fg: #FCD34D;
+  --nb-soft-border: rgba(245, 158, 11, 0.36);
+  --nb-danger: #F87171;
+  --nb-danger-bg: rgba(248, 113, 113, 0.15);
+  --nb-success: #4ADE80;
+  --nb-success-bg: rgba(74, 222, 128, 0.14);
+  --nb-warn: #FBBF24;
+  --nb-warn-bg: rgba(251, 191, 36, 0.15);
+  --nb-shadow: 0 10px 32px rgba(0, 0, 0, 0.45);
+  --nb-texture-opacity: 0.02;
+  color-scheme: dark;
+}
+
+/* 7. 暗金剧场 (noir_gold) — Velvet Obsidian & Burnished Gold */
+[data-theme="noir_gold"] {
+  --nb-bg: #141210;
+  --nb-surface: #1D1A17;
+  --nb-surface-2: #28231E;
+  --nb-bar: rgba(20, 18, 16, 0.93);
+  --nb-text: #E6DDCB;
+  --nb-text-muted: #A69984;
+  --nb-text-faint: #736857;
+  --nb-border: #302A23;
+  --nb-border-strong: #463D32;
+  --nb-accent: #D6A55C;
+  --nb-accent-soft: rgba(214, 165, 92, 0.17);
+  --nb-accent-fg: #18130D;
+  --nb-dialogue: #E6C185;
+  --nb-hard-bg: rgba(154, 140, 245, 0.18);
+  --nb-hard-fg: #C0B5FF;
+  --nb-hard-border: rgba(154, 140, 245, 0.36);
+  --nb-soft-bg: rgba(214, 165, 92, 0.19);
+  --nb-soft-fg: #F0C987;
+  --nb-soft-border: rgba(214, 165, 92, 0.40);
+  --nb-danger: #F0736E;
+  --nb-danger-bg: rgba(240, 115, 110, 0.16);
+  --nb-success: #6FD199;
+  --nb-success-bg: rgba(111, 209, 153, 0.14);
+  --nb-warn: #E8B154;
+  --nb-warn-bg: rgba(232, 177, 84, 0.16);
+  --nb-shadow: 0 10px 32px rgba(0, 0, 0, 0.55);
+  --nb-texture-opacity: 0.025;
+  color-scheme: dark;
+}
+
+/* 8. OLED 极夜纯黑 (oled) — Pure Zero-Pixel-Power Black */
+[data-theme="oled"] {
+  --nb-bg: #000000;
+  --nb-surface: #0D0D10;
+  --nb-surface-2: #17171D;
+  --nb-bar: rgba(0, 0, 0, 0.94);
+  --nb-text: #C8CDD6;
+  --nb-text-muted: #848B98;
+  --nb-text-faint: #555B66;
+  --nb-border: #1F2028;
+  --nb-border-strong: #2F313D;
+  --nb-accent: #8F82F8;
+  --nb-accent-soft: rgba(143, 130, 248, 0.17);
+  --nb-accent-fg: #07060F;
+  --nb-dialogue: #B3A9FA;
+  --nb-hard-bg: rgba(143, 130, 248, 0.19);
+  --nb-hard-fg: #BEB6FF;
+  --nb-hard-border: rgba(143, 130, 248, 0.38);
+  --nb-soft-bg: rgba(245, 174, 66, 0.17);
+  --nb-soft-fg: #F7C774;
+  --nb-soft-border: rgba(245, 174, 66, 0.36);
+  --nb-danger: #F27272;
+  --nb-danger-bg: rgba(242, 114, 114, 0.16);
+  --nb-success: #5ED894;
+  --nb-success-bg: rgba(94, 216, 148, 0.14);
+  --nb-warn: #F4BA58;
+  --nb-warn-bg: rgba(244, 186, 88, 0.15);
+  --nb-shadow: 0 10px 34px rgba(0, 0, 0, 0.75);
+  --nb-texture-opacity: 0;
+  color-scheme: dark;
+}
+
+/* ============================================================================
+ * Base Layout, Safe Areas & Inline SVG Rice-Paper Texture
+ * ============================================================================ */
+
+html,
+body,
+#app {
+  height: 100%;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  background-color: var(--nb-bg);
+  color: var(--nb-text);
+  font-family: var(--nb-font-ui);
+  -webkit-font-smoothing: antialiased;
+  -webkit-tap-highlight-color: transparent;
+  overflow: hidden;
+}
+
+.safe-top {
+  padding-top: env(safe-area-inset-top, 0px);
+}
+
+.safe-bottom {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+.paper-texture {
+  position: relative;
+}
+
+.paper-texture::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 1;
+  opacity: var(--nb-texture-opacity);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180' viewBox='0 0 180 180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='180' height='180' filter='url(%23n)' opacity='0.95'/%3E%3C/svg%3E");
+  background-repeat: repeat;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+/* ============================================================================
+ * Literary Manuscript Typography
+ * ============================================================================ */
+
+.nb-manuscript-prose {
+  font-family: var(--nb-font-prose);
+  font-size: var(--nb-prose-size);
+  line-height: var(--nb-prose-line-height);
+  color: var(--nb-text);
+  letter-spacing: 0.015em;
+  word-break: break-word;
+  text-align: justify;
+  text-justify: inter-ideograph;
+}
+
+.nb-prose-p {
+  margin: 0 0 var(--nb-prose-para-gap) 0;
+}
+
+.nb-prose-p:last-child {
+  margin-bottom: 0;
+}
+
+.nb-prose-indent .nb-prose-p {
+  text-indent: 2em;
+}
+
+.nb-dialogue {
+  color: var(--nb-dialogue);
+}
+
+.nb-focus-dim {
+  opacity: 0.34;
+  transition: opacity 0.24s ease;
+}
+
+.nb-focus-active {
+  opacity: 1;
+  transition: opacity 0.24s ease;
+}
+
+/* Inline Native Textarea matching Manuscript Typography */
+.nb-inline-textarea {
+  font-family: var(--nb-font-prose);
+  font-size: var(--nb-prose-size);
+  line-height: var(--nb-prose-line-height);
+  color: var(--nb-text);
+  background: var(--nb-surface);
+  border: 1.5px solid var(--nb-accent);
+  border-radius: 12px;
+  padding: 12px 14px;
+  width: 100%;
+  resize: none;
+  outline: none;
+  box-shadow: 0 0 0 3px var(--nb-accent-soft);
+}
+
+/* ============================================================================
+ * CodeMirror 6 Director Composer Capsules & Autocomplete
+ * ============================================================================ */
+
+.nb-cm-host .cm-editor {
+  background: transparent;
+  color: var(--nb-text);
+  font-family: var(--nb-font-ui);
+  font-size: 14.5px;
+  line-height: 1.58;
+  max-height: 132px;
+  min-height: 44px;
+}
+
+.nb-cm-host .cm-editor.cm-focused {
+  outline: none;
+}
+
+.nb-cm-host .cm-scroller {
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 6px 2px;
+}
+
+.nb-cm-host .cm-content {
+  caret-color: var(--nb-accent);
+  padding: 0;
+}
+
+.nb-cm-host .cm-line {
+  padding: 0 2px;
+}
+
+.nb-cm-host .cm-placeholder {
+  color: var(--nb-text-faint);
+}
+
+/* Hard Directive Pill (Blue-Violet) */
+.nb-pill-hard {
+  background-color: var(--nb-hard-bg);
+  color: var(--nb-hard-fg);
+  border: 1px solid var(--nb-hard-border);
+  border-radius: 6px;
+  padding: 1px 4px;
+  margin: 0 1px;
+  font-weight: 500;
+}
+
+/* Soft Directive Pill (Warm Amber) */
+.nb-pill-soft {
+  background-color: var(--nb-soft-bg);
+  color: var(--nb-soft-fg);
+  border: 1px solid var(--nb-soft-border);
+  border-radius: 6px;
+  padding: 1px 4px;
+  margin: 0 1px;
+}
+
+/* Escaped Literal Bracket (\【 / \】) */
+.nb-pill-escape {
+  border-bottom: 1.5px dashed var(--nb-text-muted);
+  background-color: var(--nb-surface-2);
+  border-radius: 3px;
+  padding: 0 2px;
+  font-family: ui-monospace, monospace;
+  font-size: 0.92em;
+}
+
+/* Parse Error Wavy Underline */
+.nb-pill-error {
+  text-decoration: wavy underline var(--nb-danger);
+  text-underline-offset: 3px;
+  background-color: var(--nb-danger-bg);
+  border-radius: 4px;
+}
+
+/* CM6 Autocomplete Tooltip */
+.cm-tooltip.cm-tooltip-autocomplete {
+  background-color: var(--nb-surface) !important;
+  border: 1px solid var(--nb-border-strong) !important;
+  border-radius: 14px !important;
+  box-shadow: var(--nb-shadow) !important;
+  overflow: hidden;
+  padding: 4px !important;
+  z-index: 80 !important;
+  max-width: min(320px, 88vw);
+}
+
+.cm-tooltip.cm-tooltip-autocomplete > ul {
+  font-family: var(--nb-font-ui) !important;
+  max-height: 220px !important;
+}
+
+.cm-tooltip.cm-tooltip-autocomplete > ul > li {
+  padding: 7px 10px !important;
+  border-radius: 8px !important;
+  color: var(--nb-text) !important;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.cm-tooltip.cm-tooltip-autocomplete > ul > li[aria-selected="true"] {
+  background-color: var(--nb-accent-soft) !important;
+  color: var(--nb-accent) !important;
+  font-weight: 600;
+}
+
+.cm-completionDetail {
+  font-size: 11px !important;
+  color: var(--nb-text-faint) !important;
+  font-style: normal !important;
+  margin-left: auto !important;
+}
+
+/* ============================================================================
+ * Red / Green Diff Highlighting
+ * ============================================================================ */
+
+.nb-diff-del {
+  background-color: var(--nb-danger-bg);
+  color: var(--nb-danger);
+  text-decoration: line-through;
+  border-radius: 3px;
+  padding: 0 2px;
+}
+
+.nb-diff-ins {
+  background-color: var(--nb-success-bg);
+  color: var(--nb-success);
+  border-radius: 3px;
+  padding: 0 2px;
+  font-weight: 500;
+}
+
+/* ============================================================================
+ * Smooth Mobile Sheet, Drawer & Cursor Animations
+ * ============================================================================ */
+
+@keyframes nbFadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes nbSlideUp {
+  from { transform: translateY(28px); opacity: 0; }
+  to { transform: translateY(0); opacity: 1; }
+}
+
+@keyframes nbSlideFromLeft {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(0); }
+}
+
+@keyframes nbSlideFromRight {
+  from { transform: translateX(100%); }
+  to { transform: translateX(0); }
+}
+
+@keyframes nbInkBlink {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.18; }
+}
+
+.nb-anim-fade {
+  animation: nbFadeIn 0.18s ease-out;
+}
+
+.nb-anim-sheet {
+  animation: nbSlideUp 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.nb-anim-drawer-left {
+  animation: nbSlideFromLeft 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.nb-anim-drawer-right {
+  animation: nbSlideFromRight 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.nb-ink-cursor {
+  display: inline-block;
+  width: 2px;
+  height: 1.05em;
+  background-color: var(--nb-accent);
+  vertical-align: -0.15em;
+  margin-left: 2px;
+  animation: nbInkBlink 0.9s ease-in-out infinite;
+}
+
+/* Styled range sliders */
+input[type="range"].nb-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 5px;
+  border-radius: 999px;
+  background: var(--nb-surface-2);
+  outline: none;
+}
+
+input[type="range"].nb-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--nb-accent);
+  border: 2px solid var(--nb-surface);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.22);
+  cursor: pointer;
+}

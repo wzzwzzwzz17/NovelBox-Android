@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">NovelBox</string>
+    <string name="title_activity_main">NovelBox</string>
+    <string name="package_name">io.novelbox.android</string>
+    <string name="custom_url_scheme">io.novelbox.android</string>
+</resources>

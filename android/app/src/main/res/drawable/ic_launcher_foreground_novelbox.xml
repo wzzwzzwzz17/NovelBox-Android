@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Warm parchment left page -->
+    <path
+        android:fillColor="#FBF9F5"
+        android:pathData="M26,44 C26,40 29,38 33,38 L49,38 C52,38 54,40 54,43 L54,74 C51,71 46,70 40,70 L29,70 C27,70 26,69 26,67 Z" />
+
+    <!-- Warm parchment right page -->
+    <path
+        android:fillColor="#F2ECE1"
+        android:pathData="M82,44 C82,40 79,38 75,38 L59,38 C56,38 54,40 54,43 L54,74 C57,71 62,70 68,70 L79,70 C81,70 82,69 82,67 Z" />
+
+    <!-- Subtle manuscript lines on left page -->
+    <path
+        android:fillColor="#C6BBAE"
+        android:pathData="M31,47 L43,47 L43,49 L31,49 Z M31,53 L41,53 L41,55 L31,55 Z M31,59 L45,59 L45,61 L31,61 Z" />
+
+    <!-- Subtle manuscript lines on right page -->
+    <path
+        android:fillColor="#B8AC9E"
+        android:pathData="M65,47 L77,47 L77,49 L65,49 Z M67,53 L77,53 L77,55 L67,55 Z M63,59 L77,59 L77,61 L63,61 Z" />
+
+    <!-- Book binding spine & amber gold base -->
+    <path
+        android:fillColor="#D99B4E"
+        android:pathData="M24,68 L41,68 C47,68 52,70 54,75 C56,70 61,68 67,68 L84,68 L84,72 C84,73.5 82.5,75 81,75 L67,75 C61,75 56,77 54,80 C52,77 47,75 41,75 L27,75 C25.5,75 24,73.5 24,72 Z" />
+
+    <!-- Fountain pen nib body -->
+    <path
+        android:fillColor="#E2A44D"
+        android:pathData="M54,23 L63,40 L59,54 L49,54 L45,40 Z" />
+
+    <!-- Fountain pen nib right highlight facet -->
+    <path
+        android:fillColor="#F3C57A"
+        android:pathData="M54,23 L63,40 L59,54 L54,54 Z" />
+
+    <!-- Fountain pen collar -->
+    <path
+        android:fillColor="#C78332"
+        android:pathData="M48,54 L60,54 L60,57 L48,57 Z" />
+
+    <!-- Nib center slit & breather hole -->
+    <path
+        android:fillColor="#1B2432"
+        android:pathData="M53.2,24 L54.8,24 L54.8,41 L53.2,41 Z" />
+    <path
+        android:fillColor="#1B2432"
+        android:pathData="M54,39 A2.6,2.6 0 1,0 54,44.2 A2.6,2.6 0 1,0 54,39 Z" />
+</vector>
