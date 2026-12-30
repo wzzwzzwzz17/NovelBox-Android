@@ -446,8 +446,18 @@ export interface Book {
   synopsis: string;
   /** Persistent Base Outline & Story Bible system prompt (Layer 1) */
   baseOutlinePrompt: string;
-  /** Style preset (sandboxed in Layer 1, can be populated via ST Allowlist Importer) */
+  /** Style preset / soft-injection prompt (Layer 1, 100% user-editable) */
   stylePresetPrompt: string;
+  /** Optional custom system protocol replacing built-in <writer_protocol> */
+  customSystemPrompt?: string;
+  /** If true, omits built-in <writer_protocol> completely for 100% unconstrained prompt control */
+  disableBuiltInProtocol?: boolean;
+  /** Optional Depth-1 post-history soft-injection prompt (editable in Story Bible) */
+  postHistoryPrompt?: string;
+  /** Optional: disable client-side refusal heuristics for completely raw pass-through */
+  disableRefusalGuard?: boolean;
+  /** Optional: disable client-side streaming preamble/tail stripping */
+  disableOutputScrubbing?: boolean;
   /** Project-level custom directive delimiters (default 【】) */
   directiveOpenDelim: string;
   directiveCloseDelim: string;

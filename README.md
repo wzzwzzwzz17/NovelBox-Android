@@ -97,4 +97,14 @@ npm run cap:sync
 cd android && ./gradlew assembleDebug
 ```
 
-编译产物位于 `android/app/build/outputs/apk/debug/app-debug.apk`（亦可直接从本项目 [Releases](../../releases) 下载已编译的 `NovelBox-v1.0.0-android.apk` 安装体验）。
+编译产物位于 `android/app/build/outputs/apk/debug/app-debug.apk`（亦可直接从本项目 [Releases](../../releases) 下载已编译的 `NovelBox-v1.1.0-android.apk` 安装体验）。
+
+---
+
+## 更新日志
+
+### v1.1.0
+- **完整分卷与章节管理**：支持分卷重命名、上移/下移排序、导出包含/排除切换、安全删卷（可选保留章节迁入他卷或连同删除），以及章节排序与跨卷移动。
+- **空白自由模板 + 成人情色/官能文学模板**：开书模板首位新增纯空白零预设模板，并新增自带可自由编辑文学软注入与 Depth-1 注入槽的成人情色模板。
+- **彻底取消创作束缚**：开放底层自定义系统提示词覆写、一键关闭内置执笔协议、关闭客户端拒答启发拦截、关闭流式寒暄自动裁剪，字数范围放宽至 `50~100,000` 字，每服务商支持自定义 JSON 扩展请求体。
+- **全厂商 2026 最新模型 + 连接检测与实时模型拉取**：更新 DeepSeek V4、OpenAI GPT-6、Anthropic Claude 5.6、Google Gemini 4/3、xAI Grok 4.7、OpenRouter、阿里云百炼 Qwen3.6、Kimi K3、智谱 GLM-5、硅基流动等 15 项服务商最新模型，新增真实 API「测连接（含延迟毫秒显示）」与 `/models` 一键拉取最新模型列表。

@@ -44,6 +44,10 @@ export interface StreamGuardOptions {
   windowCapChars?: number;
   /** Stage 2 tail sliding window size (default 32 chars) */
   tailWindowChars?: number;
+  /** Optional: disable heuristic refusal detection for 100% unconstrained raw pass-through */
+  disableRefusalGuard?: boolean;
+  /** Optional: disable automatic preamble/postscript scrubbing */
+  disableOutputScrubbing?: boolean;
   onEvent?: (event: StreamGuardEvent) => void;
 }
 
@@ -278,6 +282,8 @@ export class StreamGuardFSM {
   private readonly fastPassChars: number;
   private readonly windowCapChars: number;
   private readonly tailWindowChars: number;
+  private readonly disableRefusalGuard: boolean;
+  private readonly disableOutputScrubbing: boolean;
   private readonly onEvent?: (event: StreamGuardEvent) => void;
 
   // Stage 0 state
@@ -312,6 +318,8 @@ export class StreamGuardFSM {
     this.fastPassChars = options.fastPassChars ?? 40;
     this.windowCapChars = options.windowCapChars ?? 120;
     this.tailWindowChars = options.tailWindowChars ?? 32;
+    this.disableRefusalGuard = Boolean(options.disableRefusalGuard);
+    this.disableOutputScrubbing = Boolean(options.disableOutputScrubbing);
     this.onEvent = options.onEvent;
 
     this.softDirectivesNormalized = (options.softDirectives ?? [])
@@ -626,31 +634,35 @@ export class StreamGuardFSM {
     }
 
     // --- Step 1A: Q3 Semantic Refusal Detection (with CJK Dialogue Exemption) ---
-    const refusalCheck = detectSemanticRefusal(text);
-    if (refusalCheck.refused) {
-      this.triggerRefusal(
-        `semantic:${refusalCheck.pattern ?? 'unknown'}`,
-        refusalCheck.matchedText ?? text.slice(0, 60),
-        'semantic',
-        batch,
-      );
-      return;
+    if (!this.disableRefusalGuard) {
+      const refusalCheck = detectSemanticRefusal(text);
+      if (refusalCheck.refused) {
+        this.triggerRefusal(
+          `semantic:${refusalCheck.pattern ?? 'unknown'}`,
+          refusalCheck.matchedText ?? text.slice(0, 60),
+          'semantic',
+          batch,
+        );
+        return;
+      }
     }
 
     // --- Step 1B: Q7 Conversational Preamble & Protocol XML Stripping ---
     let preambleCollected = '';
-    let changed = true;
-    let guardPasses = 0;
-    while (changed && guardPasses < 5) {
-      changed = false;
-      guardPasses += 1;
-      for (const re of PREAMBLE_PATTERNS) {
-        const m = text.match(re);
-        if (m && m[0].length > 0) {
-          preambleCollected += m[0];
-          text = text.slice(m[0].length);
-          changed = true;
-          break;
+    if (!this.disableOutputScrubbing) {
+      let changed = true;
+      let guardPasses = 0;
+      while (changed && guardPasses < 5) {
+        changed = false;
+        guardPasses += 1;
+        for (const re of PREAMBLE_PATTERNS) {
+          const m = text.match(re);
+          if (m && m[0].length > 0) {
+            preambleCollected += m[0];
+            text = text.slice(m[0].length);
+            changed = true;
+            break;
+          }
         }
       }
     }
@@ -839,8 +851,18 @@ export class StreamGuardFSM {
   // Stage 3: Finalize flush + Postscript & Word-Count Report Stripping
   // -------------------------------------------------------------------------
   private finalizeStage2AndStage3(batch: StreamGuardEvent[]): void {
-    const cleanedTail = this.scrubStage2Buffer(this.stage2Buf);
+    const cleanedTail = this.disableOutputScrubbing
+      ? this.stage2Buf
+      : this.scrubStage2Buffer(this.stage2Buf);
     this.stage2Buf = '';
+
+    if (this.disableOutputScrubbing) {
+      if (cleanedTail) {
+        this.proseAccum += cleanedTail;
+        this.emit({ type: 'prose', text: cleanedTail }, batch);
+      }
+      return;
+    }
 
     // Combine already-emitted prose + buffered tail to strip multi-line postscripts accurately
     const combinedBeforeStrip = this.proseAccum + cleanedTail;

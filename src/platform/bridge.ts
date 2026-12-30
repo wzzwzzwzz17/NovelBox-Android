@@ -167,11 +167,15 @@ export const PlatformBridge = {
   async streamHttp(params: {
     requestId: string;
     url: string;
+    method?: 'GET' | 'POST';
     headers: Record<string, string>;
-    body: string;
+    body?: string;
+    timeoutMs?: number;
     signal?: AbortSignal;
     onChunk: (text: string) => void;
   }): Promise<{ statusCode: number }> {
+    const method = params.method ?? 'POST';
+    const body = method === 'GET' ? '' : (params.body ?? '');
     if (isNativeAndroid()) {
       return new Promise<{ statusCode: number }>((resolve, reject) => {
         let settled = false;
@@ -232,10 +236,10 @@ export const PlatformBridge = {
             return NovelBoxNative.startHttpStream({
               requestId: params.requestId,
               url: params.url,
-              method: 'POST',
+              method,
               headers: params.headers,
-              body: params.body,
-              timeoutMs: 120000,
+              body,
+              timeoutMs: params.timeoutMs ?? 120000,
             });
           })
           .catch((err) => {
@@ -250,9 +254,9 @@ export const PlatformBridge = {
 
     // Browser preview fallback
     const res = await fetch(params.url, {
-      method: 'POST',
+      method,
       headers: params.headers,
-      body: params.body,
+      ...(method === 'GET' ? {} : { body }),
       signal: params.signal,
     });
     if (!res.ok) {

@@ -290,9 +290,9 @@ export function StoryBibleDrawer() {
 
               {/* Style Preset */}
               <div>
-                <label class="mb-1 block text-[12.5px] font-bold">文风与叙事预设（Layer 1）</label>
+                <label class="mb-1 block text-[12.5px] font-bold">文风与软注入提示词（Layer 1，可完全自由修改）</label>
                 <textarea
-                  rows={3}
+                  rows={4}
                   value={book.stylePresetPrompt}
                   onInput={(e) =>
                     updateActiveBook((b) => ({
@@ -300,13 +300,104 @@ export function StoryBibleDrawer() {
                       stylePresetPrompt: (e.target as HTMLTextAreaElement).value,
                     }))
                   }
-                  placeholder="如：冷峻克制电影感，禁止AI套话…（也可在设置中导入 SillyTavern 预设）"
+                  placeholder="自由编写任意文风规范、感官描写要求或软注入提示词（可清空或导入 SillyTavern 预设）…"
                   class="w-full rounded-xl border p-2.5 text-[12.5px] leading-relaxed outline-none"
                   style={{
                     backgroundColor: 'var(--nb-bg)',
                     borderColor: 'var(--nb-border-strong)',
                   }}
                 />
+              </div>
+
+              {/* Depth-1 Post-History Soft Injection Slot */}
+              <div>
+                <div class="mb-1 flex items-center justify-between">
+                  <label class="text-[12.5px] font-bold">Depth-1 后置软注入槽（紧贴生成前注入）</label>
+                  <span class="text-[10px]" style={{ color: 'var(--nb-accent)' }}>
+                    高权重 · 不破缓存
+                  </span>
+                </div>
+                <textarea
+                  rows={3}
+                  value={book.postHistoryPrompt ?? ''}
+                  onInput={(e) =>
+                    updateActiveBook((b) => ({
+                      ...b,
+                      postHistoryPrompt: (e.target as HTMLTextAreaElement).value,
+                    }))
+                  }
+                  placeholder="可选：每次生成前紧贴在剧情引导末端注入的高权重提示词（随时修改或留空）…"
+                  class="w-full rounded-xl border p-2.5 text-[12.5px] leading-relaxed outline-none"
+                  style={{
+                    backgroundColor: 'var(--nb-bg)',
+                    borderColor: 'var(--nb-border-strong)',
+                  }}
+                />
+              </div>
+
+              {/* Unconstrained Freedom & Custom System Prompt Override */}
+              <div
+                class="space-y-2.5 rounded-2xl border p-3"
+                style={{ backgroundColor: 'var(--nb-bg)', borderColor: 'var(--nb-border)' }}
+              >
+                <div class="text-[12.5px] font-bold">自由创作与底层系统词完全控制</div>
+                <textarea
+                  rows={3}
+                  value={book.customSystemPrompt ?? ''}
+                  onInput={(e) =>
+                    updateActiveBook((b) => ({
+                      ...b,
+                      customSystemPrompt: (e.target as HTMLTextAreaElement).value,
+                    }))
+                  }
+                  placeholder="留空则使用默认执笔协议；填写后将完全替换底层系统提示词…"
+                  class="w-full rounded-xl border p-2 text-[12px] leading-relaxed outline-none"
+                  style={{
+                    backgroundColor: 'var(--nb-surface)',
+                    borderColor: 'var(--nb-border)',
+                  }}
+                />
+                <div class="space-y-1.5 text-[11.5px]">
+                  <label class="flex items-center gap-2">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(book.disableBuiltInProtocol)}
+                      onChange={(e) =>
+                        updateActiveBook((b) => ({
+                          ...b,
+                          disableBuiltInProtocol: (e.target as HTMLInputElement).checked,
+                        }))
+                      }
+                    />
+                    <span>关闭内置执笔协议（100% 仅发我自己写的大纲/注入词/剧情）</span>
+                  </label>
+                  <label class="flex items-center gap-2">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(book.disableRefusalGuard)}
+                      onChange={(e) =>
+                        updateActiveBook((b) => ({
+                          ...b,
+                          disableRefusalGuard: (e.target as HTMLInputElement).checked,
+                        }))
+                      }
+                    />
+                    <span>关闭客户端拒答启发拦截（完全自由直出模型原话）</span>
+                  </label>
+                  <label class="flex items-center gap-2">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(book.disableOutputScrubbing)}
+                      onChange={(e) =>
+                        updateActiveBook((b) => ({
+                          ...b,
+                          disableOutputScrubbing: (e.target as HTMLInputElement).checked,
+                        }))
+                      }
+                    />
+                    <span>关闭流式寒暄自动裁剪（保留 100% 原始生成文本）</span>
+                  </label>
+                </div>
               </div>
 
               {/* Chapter Outline Checklist */}

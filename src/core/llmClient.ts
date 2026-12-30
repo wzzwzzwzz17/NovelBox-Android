@@ -1182,3 +1182,166 @@ export function importSillyTavernPresetAllowlist(jsonText: string): StImportResu
     },
   };
 }
+
+// ============================================================================
+// Live Provider Connection Tester & Dynamic /models Endpoint Discovery
+// ============================================================================
+
+export interface ProviderModelsRequest {
+  url: string;
+  method: 'GET';
+  headers: Record<string, string>;
+}
+
+/**
+ * Builds the live models discovery GET request for any supported provider backend.
+ */
+export function buildModelsListRequest(
+  profile: ProviderProfile,
+  apiKey?: string,
+): ProviderModelsRequest {
+  const baseUrl = trimTrailingSlash(profile.baseUrl);
+  const key = apiKey ?? profile.fallbackApiKey ?? '';
+
+  if (profile.backend === 'gemini') {
+    const cleanBase = baseUrl.replace(/\/models\/?.*$/, '');
+    const sep = cleanBase.includes('?') ? '&' : '?';
+    return {
+      url: key
+        ? `${cleanBase}/models${sep}key=${encodeURIComponent(key)}`
+        : `${cleanBase}/models`,
+      method: 'GET',
+      headers: { Accept: 'application/json' },
+    };
+  }
+
+  if (profile.backend === 'anthropic') {
+    const url = baseUrl.endsWith('/v1')
+      ? `${baseUrl}/models`
+      : baseUrl.endsWith('/models')
+        ? baseUrl
+        : `${baseUrl}/v1/models`;
+    const headers: Record<string, string> = {
+      'anthropic-version': '2023-06-01',
+      Accept: 'application/json',
+    };
+    if (key) headers['x-api-key'] = key;
+    return { url, method: 'GET', headers };
+  }
+
+  if (profile.backend === 'ollama') {
+    const cleanBase = baseUrl.replace(/\/api\/.*$/, '').replace(/\/v1\/?$/, '');
+    return {
+      url: `${cleanBase}/api/tags`,
+      method: 'GET',
+      headers: { Accept: 'application/json' },
+    };
+  }
+
+  // OpenAI-compatible / DeepSeek / OpenRouter / Mistral / KoboldCpp / TabbyAPI / vLLM
+  const cleanBase = baseUrl
+    .replace(/\/chat\/completions\/?$/, '')
+    .replace(/\/completions\/?$/, '');
+  const url = cleanBase.endsWith('/models') ? cleanBase : `${cleanBase}/models`;
+  const headers: Record<string, string> = { Accept: 'application/json' };
+  if (key) headers.Authorization = `Bearer ${key}`;
+  if (profile.backend === 'openrouter') {
+    headers['HTTP-Referer'] = 'https://novelbox.local';
+    headers['X-Title'] = 'NovelBox';
+  }
+  return { url, method: 'GET', headers };
+}
+
+/**
+ * Parses model ID lists across OpenAI, OpenRouter, Anthropic, Gemini, and Ollama formats.
+ */
+export function parseModelsListResponse(
+  backend: BackendKind,
+  rawJson: string,
+): string[] {
+  try {
+    const parsed = JSON.parse(rawJson) as Record<string, unknown>;
+    const ids: string[] = [];
+
+    if (backend === 'gemini' && Array.isArray(parsed.models)) {
+      for (const item of parsed.models) {
+        if (item && typeof item === 'object') {
+          const rec = item as Record<string, unknown>;
+          const name = typeof rec.name === 'string' ? rec.name.replace(/^models\//, '') : '';
+          const methods = Array.isArray(rec.supportedGenerationMethods)
+            ? (rec.supportedGenerationMethods as string[])
+            : [];
+          if (name && (methods.length === 0 || methods.includes('generateContent'))) {
+            ids.push(name);
+          }
+        }
+      }
+    } else if (backend === 'ollama' && Array.isArray(parsed.models)) {
+      for (const item of parsed.models) {
+        if (item && typeof item === 'object') {
+          const rec = item as Record<string, unknown>;
+          const name = typeof rec.name === 'string' ? rec.name : typeof rec.model === 'string' ? rec.model : '';
+          if (name) ids.push(name);
+        }
+      }
+    } else if (Array.isArray(parsed.data)) {
+      for (const item of parsed.data) {
+        if (item && typeof item === 'object') {
+          const rec = item as Record<string, unknown>;
+          if (typeof rec.id === 'string' && rec.id.trim()) {
+            ids.push(rec.id.trim());
+          }
+        }
+      }
+    } else if (Array.isArray(parsed.models)) {
+      for (const item of parsed.models) {
+        if (typeof item === 'string' && item.trim()) ids.push(item.trim());
+        else if (item && typeof item === 'object') {
+          const rec = item as Record<string, unknown>;
+          const id = String(rec.id ?? rec.name ?? '').trim();
+          if (id) ids.push(id);
+        }
+      }
+    }
+
+    return Array.from(new Set(ids)).sort();
+  } catch {
+    return [];
+  }
+}
+
+export interface ConnectionTestResult {
+  ok: boolean;
+  latencyMs: number;
+  statusCode?: number;
+  replyPreview?: string;
+  error?: string;
+}
+
+/**
+ * Builds a minimal 1-message ping request to verify real API key, BaseURL,
+ * CORS-free network path, and active Model ID validity.
+ */
+export function buildConnectionTestRequest(
+  profile: ProviderProfile,
+  apiKey?: string,
+): BuiltProviderRequest {
+  const pingMessages: CompiledMessage[] = [
+    { role: 'user', content: 'Hi, reply with "OK" only.', layer: 'layer4' },
+  ];
+  return buildProviderRequestBody(
+    {
+      ...profile,
+      sampling: {
+        temperature: 0.2,
+      },
+    },
+    pingMessages,
+    {
+      maxTokens: 64,
+      stream: true,
+      apiKey,
+    },
+  );
+}
+

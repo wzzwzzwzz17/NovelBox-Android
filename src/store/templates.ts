@@ -205,22 +205,24 @@ export interface ProviderPresetTemplate {
   label: string;
   badge: string;
   description: string;
+  suggestedModels: string[];
   profile: Omit<ProviderProfile, 'id'>;
 }
 
 export const PROVIDER_TEMPLATES: ProviderPresetTemplate[] = [
   {
     key: 'deepseek',
-    label: 'DeepSeek 官方',
+    label: 'DeepSeek 官方 (V4)',
     badge: '中文主力',
-    description: '高性价比中文长篇主力，自带磁盘前缀 KV Cache 省费 90%',
+    description: 'DeepSeek V4 百万上下文主力，自带磁盘前缀 KV Cache 省费 80%+',
+    suggestedModels: ['deepseek-v4-pro', 'deepseek-v4-flash', 'deepseek-chat', 'deepseek-reasoner'],
     profile: {
-      name: 'DeepSeek-V3 主力',
+      name: 'DeepSeek V4 Pro',
       backend: 'deepseek',
       baseUrl: 'https://api.deepseek.com/v1',
-      model: 'deepseek-chat',
+      model: 'deepseek-v4-pro',
       tokenizerFamily: 'deepseek_qwen',
-      maxOutputTokensCap: 8192,
+      maxOutputTokensCap: 16384,
       supportsPrefill: true,
       isLocalFree: false,
       inputPricePerMillionUsd: 0.27,
@@ -237,16 +239,25 @@ export const PROVIDER_TEMPLATES: ProviderPresetTemplate[] = [
   },
   {
     key: 'openrouter',
-    label: 'OpenRouter 无审查文学',
-    badge: '多模型路由',
-    description: '一站式路由 DeepSeek / Mistral / Claude / 开源文学模型，支持供应商排序',
+    label: 'OpenRouter 全题材路由',
+    badge: '多模型无束缚',
+    description: '聚合 DeepSeek V4 / Qwen3.6 / Kimi K3 / GLM 5.3 / Grok 4 / Claude 5 等全系最新模型',
+    suggestedModels: [
+      'deepseek/deepseek-v4.1-flash',
+      'qwen/qwen3.6-plus',
+      'moonshotai/kimi-k3.1-pro',
+      'z-ai/glm-5.3',
+      'x-ai/grok-4.7',
+      'anthropic/claude-sonnet-5-6',
+      'google/gemini-4-neon',
+    ],
     profile: {
       name: 'OpenRouter 文学路由',
       backend: 'openrouter',
       baseUrl: 'https://openrouter.ai/api/v1',
-      model: 'deepseek/deepseek-chat-v3-0324',
+      model: 'deepseek/deepseek-v4.1-flash',
       tokenizerFamily: 'deepseek_qwen',
-      maxOutputTokensCap: 8192,
+      maxOutputTokensCap: 16384,
       supportsPrefill: true,
       isLocalFree: false,
       inputPricePerMillionUsd: 0.35,
@@ -266,16 +277,23 @@ export const PROVIDER_TEMPLATES: ProviderPresetTemplate[] = [
   },
   {
     key: 'anthropic',
-    label: 'Anthropic Claude',
-    badge: '细腻文笔',
-    description: '极致心理描写与显式 3 断点 Ephemeral KV Cache 支持',
+    label: 'Anthropic Claude 5',
+    badge: '巅峰文笔',
+    description: 'Claude 5.6 / Fable 5.2 百万窗口，细腻心理刻画与 3 断点 Ephemeral Cache',
+    suggestedModels: [
+      'claude-sonnet-5-6',
+      'claude-opus-5-6',
+      'claude-fable-5-2',
+      'claude-haiku-5-5',
+      'claude-sonnet-4-6',
+    ],
     profile: {
-      name: 'Claude 3.7 Sonnet',
+      name: 'Claude Sonnet 5.6',
       backend: 'anthropic',
       baseUrl: 'https://api.anthropic.com',
-      model: 'claude-3-7-sonnet-20250219',
+      model: 'claude-sonnet-5-6',
       tokenizerFamily: 'claude',
-      maxOutputTokensCap: 8192,
+      maxOutputTokensCap: 16384,
       supportsPrefill: true,
       isLocalFree: false,
       inputPricePerMillionUsd: 3.0,
@@ -290,16 +308,24 @@ export const PROVIDER_TEMPLATES: ProviderPresetTemplate[] = [
   },
   {
     key: 'gemini',
-    label: 'Google Gemini',
+    label: 'Google Gemini 4 / 3',
     badge: '超长上下文',
-    description: '百万窗口长篇记忆，支持官方 safetySettings 档位配置',
+    description: 'Gemini 4 Neon / Carbon 与 3.8 Flash，支持官方 safetySettings 自由档位',
+    suggestedModels: [
+      'gemini-4-neon',
+      'gemini-4-carbon',
+      'gemini-helium',
+      'gemini-3.8-flash',
+      'gemini-3.5-flash-lite',
+      'gemini-2.5-pro',
+    ],
     profile: {
-      name: 'Gemini 2.5 Pro',
+      name: 'Gemini 4 Neon',
       backend: 'gemini',
       baseUrl: 'https://generativelanguage.googleapis.com/v1beta',
-      model: 'gemini-2.5-pro-preview-05-06',
+      model: 'gemini-4-neon',
       tokenizerFamily: 'gemini',
-      maxOutputTokensCap: 8192,
+      maxOutputTokensCap: 16384,
       supportsPrefill: false,
       isLocalFree: false,
       inputPricePerMillionUsd: 1.25,
@@ -309,29 +335,37 @@ export const PROVIDER_TEMPLATES: ProviderPresetTemplate[] = [
         top_p: 0.95,
       },
       extras: {
-        geminiSafetyThreshold: 'BLOCK_ONLY_HIGH',
+        geminiSafetyThreshold: 'BLOCK_NONE',
       },
       hasApiKey: false,
     },
   },
   {
     key: 'openai_compat',
-    label: 'OpenAI / 兼容中转',
-    badge: '通用标准',
-    description: 'OpenAI 官方或任意 OneAPI / NewAPI / 硅基流动等 OpenAI 兼容网关',
+    label: 'OpenAI GPT-6 / 兼容中转',
+    badge: '旗舰 & 通用网关',
+    description: 'OpenAI GPT-6 全系（Astra/Sol/Terra/Luna）或任意 OneAPI/NewAPI 中转站',
+    suggestedModels: [
+      'gpt-6.2-sol',
+      'gpt-6.3-astra',
+      'gpt-6.1-terra',
+      'gpt-6-luna',
+      'gpt-5.2',
+      'gpt-4.1',
+    ],
     profile: {
-      name: 'OpenAI GPT-4.1',
+      name: 'OpenAI GPT-6.2 Sol',
       backend: 'openai_compat',
       baseUrl: 'https://api.openai.com/v1',
-      model: 'gpt-4.1',
+      model: 'gpt-6.2-sol',
       tokenizerFamily: 'openai',
-      maxOutputTokensCap: 8192,
+      maxOutputTokensCap: 16384,
       supportsPrefill: false,
       isLocalFree: false,
       inputPricePerMillionUsd: 2.0,
       outputPricePerMillionUsd: 8.0,
       sampling: {
-        temperature: 0.9,
+        temperature: 0.95,
         top_p: 0.95,
         presence_penalty: 0.1,
       },
@@ -340,17 +374,148 @@ export const PROVIDER_TEMPLATES: ProviderPresetTemplate[] = [
     },
   },
   {
+    key: 'xai_grok',
+    label: 'xAI Grok 4',
+    badge: '自由高张力',
+    description: 'Grok 4.7 / 4.3 原生 OpenAI 兼容接口，极高创作自由度与 1M 长文上下文',
+    suggestedModels: ['grok-4.7', 'grok-4.3', 'grok-420-reasoning'],
+    profile: {
+      name: 'xAI Grok 4.7',
+      backend: 'openai_compat',
+      baseUrl: 'https://api.x.ai/v1',
+      model: 'grok-4.7',
+      tokenizerFamily: 'openai',
+      maxOutputTokensCap: 16384,
+      supportsPrefill: false,
+      isLocalFree: false,
+      inputPricePerMillionUsd: 3.0,
+      outputPricePerMillionUsd: 15.0,
+      sampling: {
+        temperature: 0.95,
+        top_p: 0.95,
+      },
+      extras: {},
+      hasApiKey: false,
+    },
+  },
+  {
+    key: 'qwen_dashscope',
+    label: '阿里云百炼 Qwen 3.6 / 4',
+    badge: '国内直连',
+    description: '通义千问 Qwen3.6 Plus 百万上下文，中文古风/网文叙事自然流畅',
+    suggestedModels: ['qwen3.6-plus', 'qwen3.6-27b', 'qwen4-35b-a3b', 'qwen-max'],
+    profile: {
+      name: '通义千问 Qwen3.6 Plus',
+      backend: 'openai_compat',
+      baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1',
+      model: 'qwen3.6-plus',
+      tokenizerFamily: 'deepseek_qwen',
+      maxOutputTokensCap: 16384,
+      supportsPrefill: false,
+      isLocalFree: false,
+      inputPricePerMillionUsd: 0.3,
+      outputPricePerMillionUsd: 0.9,
+      sampling: {
+        temperature: 0.95,
+        top_p: 0.94,
+      },
+      extras: {},
+      hasApiKey: false,
+    },
+  },
+  {
+    key: 'moonshot_kimi',
+    label: 'Moonshot Kimi K3',
+    badge: '国内百万窗',
+    description: 'Kimi K3.1 Pro / K3.2 Flash 原生百万长文记忆，国内直连稳定',
+    suggestedModels: ['kimi-k3.1-pro', 'kimi-k3', 'kimi-k3.2-flash'],
+    profile: {
+      name: 'Kimi K3.1 Pro',
+      backend: 'openai_compat',
+      baseUrl: 'https://api.moonshot.cn/v1',
+      model: 'kimi-k3.1-pro',
+      tokenizerFamily: 'deepseek_qwen',
+      maxOutputTokensCap: 16384,
+      supportsPrefill: false,
+      isLocalFree: false,
+      inputPricePerMillionUsd: 0.6,
+      outputPricePerMillionUsd: 2.0,
+      sampling: {
+        temperature: 0.9,
+        top_p: 0.95,
+      },
+      extras: {},
+      hasApiKey: false,
+    },
+  },
+  {
+    key: 'zhipu_glm',
+    label: '智谱 GLM-5',
+    badge: '国内直连',
+    description: '智谱 GLM-5.3 / 5.2 百万窗口，强指令遵循与中文角色扮演特化',
+    suggestedModels: ['glm-5.3', 'glm-5.2', 'glm-4-plus'],
+    profile: {
+      name: '智谱 GLM-5.3',
+      backend: 'openai_compat',
+      baseUrl: 'https://open.bigmodel.cn/api/paas/v4',
+      model: 'glm-5.3',
+      tokenizerFamily: 'deepseek_qwen',
+      maxOutputTokensCap: 16384,
+      supportsPrefill: false,
+      isLocalFree: false,
+      inputPricePerMillionUsd: 0.5,
+      outputPricePerMillionUsd: 1.5,
+      sampling: {
+        temperature: 0.95,
+        top_p: 0.95,
+      },
+      extras: {},
+      hasApiKey: false,
+    },
+  },
+  {
+    key: 'siliconflow',
+    label: '硅基流动 SiliconFlow',
+    badge: '国内聚合',
+    description: '国内高速 OpenAI 兼容聚合，直连 DeepSeek V4 / Qwen3.6 / GLM-5',
+    suggestedModels: [
+      'deepseek-ai/DeepSeek-V4-Pro',
+      'deepseek-ai/DeepSeek-V4-Flash',
+      'Qwen/Qwen3.6-Plus',
+      'THUDM/GLM-5.3',
+    ],
+    profile: {
+      name: '硅基流动聚合',
+      backend: 'openai_compat',
+      baseUrl: 'https://api.siliconflow.cn/v1',
+      model: 'deepseek-ai/DeepSeek-V4-Pro',
+      tokenizerFamily: 'deepseek_qwen',
+      maxOutputTokensCap: 16384,
+      supportsPrefill: false,
+      isLocalFree: false,
+      inputPricePerMillionUsd: 0.25,
+      outputPricePerMillionUsd: 1.0,
+      sampling: {
+        temperature: 1.05,
+        top_p: 0.95,
+      },
+      extras: {},
+      hasApiKey: false,
+    },
+  },
+  {
     key: 'mistral',
     label: 'Mistral AI',
-    badge: '高张力叙事',
-    description: 'Mistral Large 欧洲直连，支持官方 safe_prompt 开关与 Prefill 续写',
+    badge: '欧洲高张力',
+    description: 'Mistral Large 最新版，支持官方 safe_prompt 开关与 Prefill 续写',
+    suggestedModels: ['mistral-large-latest', 'mistral-medium-latest', 'mistral-small-latest'],
     profile: {
-      name: 'Mistral Large',
+      name: 'Mistral Large Latest',
       backend: 'mistral',
       baseUrl: 'https://api.mistral.ai/v1',
       model: 'mistral-large-latest',
       tokenizerFamily: 'llama_mistral',
-      maxOutputTokensCap: 8192,
+      maxOutputTokensCap: 16384,
       supportsPrefill: true,
       isLocalFree: false,
       inputPricePerMillionUsd: 2.0,
@@ -368,15 +533,16 @@ export const PROVIDER_TEMPLATES: ProviderPresetTemplate[] = [
   {
     key: 'koboldcpp',
     label: '本地 KoboldCpp',
-    badge: '本地免费 · DRY/XTC',
-    description: '局域网自托管，原生支持中文 DRY 防复读与 XTC 去 AI 味采样器',
+    badge: '本地无审查 · DRY/XTC',
+    description: '局域网自托管，零限制原生支持中文 DRY 防复读与 XTC 去 AI 味采样器',
+    suggestedModels: ['local-gguf'],
     profile: {
       name: '本地 KoboldCpp',
       backend: 'koboldcpp',
       baseUrl: 'http://192.168.1.100:5001/v1',
       model: 'local-gguf',
       tokenizerFamily: 'llama_mistral',
-      maxOutputTokensCap: 4096,
+      maxOutputTokensCap: 8192,
       supportsPrefill: true,
       isLocalFree: true,
       inputPricePerMillionUsd: 0,
@@ -401,15 +567,16 @@ export const PROVIDER_TEMPLATES: ProviderPresetTemplate[] = [
   {
     key: 'tabbyapi',
     label: '本地 TabbyAPI (ExLlamaV2)',
-    badge: '本地免费 · DRY/XTC',
+    badge: '本地无审查 · DRY/XTC',
     description: '高速 ExLlamaV2 推理后端，完整支持 Min-P、DRY 与 XTC',
+    suggestedModels: ['exl2-novel-model'],
     profile: {
       name: '本地 TabbyAPI',
       backend: 'tabbyapi',
       baseUrl: 'http://192.168.1.100:5000/v1',
       model: 'exl2-novel-model',
       tokenizerFamily: 'deepseek_qwen',
-      maxOutputTokensCap: 4096,
+      maxOutputTokensCap: 8192,
       supportsPrefill: true,
       isLocalFree: true,
       inputPricePerMillionUsd: 0,
@@ -433,14 +600,15 @@ export const PROVIDER_TEMPLATES: ProviderPresetTemplate[] = [
     key: 'ollama',
     label: '本地 Ollama',
     badge: '本地免费',
-    description: '零配置局域网 Ollama，支持 Qwen3 / DeepSeek-R1 蒸馏本地模型',
+    description: '零配置局域网 Ollama，支持一键拉取本机已安装的 Qwen3.6 / DeepSeek 模型',
+    suggestedModels: ['qwen3.6:27b', 'deepseek-r1:32b', 'qwen4:35b'],
     profile: {
       name: '本地 Ollama',
       backend: 'ollama',
       baseUrl: 'http://192.168.1.100:11434',
-      model: 'qwen2.5:14b',
+      model: 'qwen3.6:27b',
       tokenizerFamily: 'deepseek_qwen',
-      maxOutputTokensCap: 4096,
+      maxOutputTokensCap: 8192,
       supportsPrefill: false,
       isLocalFree: true,
       inputPricePerMillionUsd: 0,
@@ -460,13 +628,14 @@ export const PROVIDER_TEMPLATES: ProviderPresetTemplate[] = [
     label: '自托管 vLLM',
     badge: '局域网高速',
     description: '支持 Prefix Caching 与 DRY 采样的生产级本地/私有云推理',
+    suggestedModels: ['Qwen/Qwen3.6-27B', 'deepseek-ai/DeepSeek-V4-Flash'],
     profile: {
       name: '私有 vLLM 集群',
       backend: 'vllm',
       baseUrl: 'http://192.168.1.100:8000/v1',
-      model: 'Qwen/Qwen2.5-32B-Instruct',
+      model: 'Qwen/Qwen3.6-27B',
       tokenizerFamily: 'deepseek_qwen',
-      maxOutputTokensCap: 8192,
+      maxOutputTokensCap: 16384,
       supportsPrefill: true,
       isLocalFree: true,
       inputPricePerMillionUsd: 0,
@@ -483,6 +652,19 @@ export const PROVIDER_TEMPLATES: ProviderPresetTemplate[] = [
     },
   },
 ];
+
+export function getSuggestedModelsForBackend(backend: BackendKind, baseUrl?: string): string[] {
+  const lowerUrl = (baseUrl ?? '').toLowerCase();
+  const matched = PROVIDER_TEMPLATES.find((t) => {
+    if (lowerUrl.includes('x.ai') && t.key === 'xai_grok') return true;
+    if (lowerUrl.includes('dashscope') && t.key === 'qwen_dashscope') return true;
+    if (lowerUrl.includes('moonshot') && t.key === 'moonshot_kimi') return true;
+    if (lowerUrl.includes('bigmodel') && t.key === 'zhipu_glm') return true;
+    if (lowerUrl.includes('siliconflow') && t.key === 'siliconflow') return true;
+    return t.profile.backend === backend && t.key === backend;
+  });
+  return matched?.suggestedModels ?? PROVIDER_TEMPLATES.find((t) => t.profile.backend === backend)?.suggestedModels ?? [];
+}
 
 export function createProfileFromTemplate(templateKey: string, idSuffix?: string): ProviderProfile {
   const tpl = PROVIDER_TEMPLATES.find((t) => t.key === templateKey) ?? PROVIDER_TEMPLATES[0];
@@ -509,6 +691,7 @@ export function createProfileFromTemplate(templateKey: string, idSuffix?: string
 }
 
 export function createDefaultProviders(): ProviderProfile[] {
+  const kobold = PROVIDER_TEMPLATES.find((t) => t.key === 'koboldcpp') ?? PROVIDER_TEMPLATES[0];
   return [
     {
       ...PROVIDER_TEMPLATES[0].profile,
@@ -519,7 +702,7 @@ export function createDefaultProviders(): ProviderProfile[] {
       id: 'prof_openrouter_fallback',
     },
     {
-      ...PROVIDER_TEMPLATES[6].profile,
+      ...kobold.profile,
       id: 'prof_kobold_local',
     },
   ];
@@ -1420,6 +1603,147 @@ function makeBookFromBlueprint(opts: {
 }
 
 export const BOOK_GENRE_TEMPLATES: BookGenreTemplate[] = [
+  {
+    id: 'blank_free',
+    genre: '自由创作 · 零预设',
+    defaultTitle: '未命名作品',
+    tagline: '纯空白画布：零预设大纲/角色/正文，100% 自由定义一切提示词与世界观',
+    accentColor: '#475569',
+    badge: '空白模板',
+    openDelim: '【',
+    closeDelim: '】',
+    buildBook: (title, author) => {
+      const now = Date.now();
+      const uid = `blank_${now.toString(36)}_${Math.random().toString(36).slice(2, 5)}`;
+      const volId = `vol_${uid}_1`;
+      const chId = `ch_${uid}_1`;
+      return {
+        id: `book_${uid}`,
+        title: title?.trim() || '未命名作品',
+        author: author?.trim() || '执笔人',
+        genre: '自由创作',
+        synopsis: '',
+        baseOutlinePrompt: '',
+        stylePresetPrompt: '',
+        customSystemPrompt: '',
+        disableBuiltInProtocol: false,
+        postHistoryPrompt: '',
+        disableRefusalGuard: false,
+        disableOutputScrubbing: false,
+        directiveOpenDelim: '【',
+        directiveCloseDelim: '】',
+        defaultTargetWords: 2000,
+        enableAutoContinue: true,
+        enableSummaryTailRollback: true,
+        sceneScopedDirectives: [],
+        volumes: [
+          {
+            id: volId,
+            bookId: `book_${uid}`,
+            title: '第一卷',
+            volumeIndex: 1,
+            includeInExport: true,
+            chapterIds: [chId],
+          },
+        ],
+        chapters: {
+          [chId]: {
+            id: chId,
+            bookId: `book_${uid}`,
+            volumeId: volId,
+            title: '第一章',
+            chapterKind: 'main',
+            includeInExport: true,
+            targetWordCount: 2000,
+            outlineChecklist: [],
+            scenes: [],
+            summaryChunks: [],
+          },
+        },
+        characters: [],
+        baselineState: {},
+        versionSnapshots: {},
+        lorebook: [],
+        exportWhitelist: {},
+        exportConfig: { ...DEFAULT_EXPORT_PRESET },
+        tphCalibration: createDefaultTphCalibration(),
+        createdAt: now,
+        updatedAt: now,
+      };
+    },
+  },
+  {
+    id: 'adult_erotic',
+    genre: '成人情色 · 官能文学',
+    defaultTitle: '暗夜沉溺',
+    tagline: '成年人感官张力与情欲叙事：自带可自由修改的深度文学软注入提示词与 Depth-1 槽位',
+    accentColor: '#BE185D',
+    badge: '成人情色',
+    openDelim: '【',
+    closeDelim: '】',
+    buildBook: (title, author) => {
+      const now = Date.now();
+      const uid = `adult_${now.toString(36)}_${Math.random().toString(36).slice(2, 5)}`;
+      const volId = `vol_${uid}_1`;
+      const chId = `ch_${uid}_1`;
+      return {
+        id: `book_${uid}`,
+        title: title?.trim() || '暗夜沉溺',
+        author: author?.trim() || '执笔人',
+        genre: '成人情色 · 官能文学',
+        synopsis: '纯粹成年人私密文学创作空间，所有大纲、角色与软注入提示词均可随时改写或清空。',
+        baseOutlinePrompt:
+          '【请在此自由填写你的故事背景、人物关系与核心情感/欲望张力设定（可完全清空重写）】\n- 主角均为具有完全自主意识的成年人。\n- 注重真实细腻的感官体验、情绪推拉与心理博弈。',
+        stylePresetPrompt:
+          '【成熟文学与感官叙事软注入（可在右侧「剧情圣经」随时自由修改或导入自定义预设）】\n1. 沉浸式第三方纯文学叙事：专注刻画成年人之间的欲望拉扯、肌肤触感、呼吸体温、微表情、光影氛围与肢体细节，拒绝敷衍略写与生硬打断。\n2. 节奏与质感：放慢关键亲密场景的叙事颗粒度，善用五感联动与对话潜台词层层递进，杜绝廉价土味套话与说教式心理总结。\n3. 风格纯度：直接进入文学场景，保持自然流畅的中文叙事腔调，不输出任何题外话、价值评判或元说明。',
+        customSystemPrompt: '',
+        disableBuiltInProtocol: false,
+        postHistoryPrompt:
+          '【Depth-1 叙事强化槽（紧贴生成前注入，可自由编辑/增删）】保持全情投入的成熟文学笔触，顺承导演本幕剧情引导完整展开情绪与感官细节，不回避、不跳帧、不说教，直接输出正文。',
+        disableRefusalGuard: false,
+        disableOutputScrubbing: false,
+        directiveOpenDelim: '【',
+        directiveCloseDelim: '】',
+        defaultTargetWords: 2500,
+        enableAutoContinue: true,
+        enableSummaryTailRollback: true,
+        sceneScopedDirectives: [],
+        volumes: [
+          {
+            id: volId,
+            bookId: `book_${uid}`,
+            title: '第一卷',
+            volumeIndex: 1,
+            includeInExport: true,
+            chapterIds: [chId],
+          },
+        ],
+        chapters: {
+          [chId]: {
+            id: chId,
+            bookId: `book_${uid}`,
+            volumeId: volId,
+            title: '第一章',
+            chapterKind: 'main',
+            includeInExport: true,
+            targetWordCount: 2500,
+            outlineChecklist: [],
+            scenes: [],
+            summaryChunks: [],
+          },
+        },
+        characters: [],
+        baselineState: {},
+        versionSnapshots: {},
+        lorebook: [],
+        exportWhitelist: {},
+        exportConfig: { ...DEFAULT_EXPORT_PRESET },
+        tphCalibration: createDefaultTphCalibration(),
+        createdAt: now,
+        updatedAt: now,
+      };
+    },
+  },
   {
     id: 'wuxia_mystery',
     genre: '古风悬疑权谋',

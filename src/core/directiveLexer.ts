@@ -82,7 +82,7 @@ function parseWordCountArg(rawArg: string): number | null {
   if (rangeMatch) {
     const a = Number(rangeMatch[1]);
     const b = Number(rangeMatch[2]);
-    if (Number.isFinite(a) && Number.isFinite(b) && a >= 50 && b <= 20000 && b >= a) {
+    if (Number.isFinite(a) && Number.isFinite(b) && a >= 50 && b <= 100000 && b >= a) {
       return Math.round((a + b) / 2);
     }
     return null;
@@ -92,12 +92,12 @@ function parseWordCountArg(rawArg: string): number | null {
   const kMatch = cleaned.match(/^(\d+(?:\.\d+)?)\s*(?:k|K|千)$/);
   if (kMatch) {
     const val = Math.round(Number(kMatch[1]) * 1000);
-    return val >= 100 && val <= 20000 ? val : null;
+    return val >= 50 && val <= 100000 ? val : null;
   }
 
   if (/^\d+$/.test(cleaned)) {
     const val = Number(cleaned);
-    return val >= 100 && val <= 20000 ? val : null;
+    return val >= 50 && val <= 100000 ? val : null;
   }
 
   return null;
@@ -188,7 +188,7 @@ function tryParseHardDirective(
                 diagnostic: {
                   severity: 'error',
                   code: 'INVALID_HARD_ARG',
-                  message: `字数指令参数无效：“${arg || '(空)'}”，请输入 100~20000 之间的数字（如 1500 或 1.5k）。`,
+                  message: `字数指令参数无效：“${arg || '(空)'}”，请输入 50~100000 之间的数字（如 1500、3k 或 2000-4000）。`,
                   span,
                 },
               };

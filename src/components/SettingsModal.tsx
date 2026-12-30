@@ -17,6 +17,7 @@ import {
   KeyRound,
   Lock,
   Plus,
+  RefreshCw,
   RotateCcw,
   Server,
   Settings,
@@ -26,6 +27,7 @@ import {
   Sparkles,
   Trash2,
   Upload,
+  Wifi,
   X,
 } from 'lucide-preact';
 import type {
@@ -36,6 +38,7 @@ import type {
 import {
   importSillyTavernPresetAllowlist,
   PROVIDER_CAPABILITIES,
+  type ConnectionTestResult,
   type StImportResult,
 } from '../core/llmClient';
 import { PlatformBridge } from '../platform/bridge';
@@ -43,12 +46,14 @@ import {
   BACKEND_LABELS,
   createDefaultTphCalibration,
   createProfileFromTemplate,
+  getSuggestedModelsForBackend,
   PROVIDER_TEMPLATES,
 } from '../store/templates';
 import {
   activeBook,
   deleteProviderProfile,
   disablePrivacyPin,
+  fetchProviderModelsLive,
   primaryProvider,
   pushToast,
   saveProviderApiKey,
@@ -56,6 +61,7 @@ import {
   settings,
   settingsModalOpen,
   settingsTab,
+  testProviderConnectionLive,
   toggleBossKey,
   updateActiveBook,
   updateSettings,
@@ -75,6 +81,37 @@ export function SettingsModal() {
   const [showTplPicker, setShowTplPicker] = useState(false);
   const [editingProfileId, setEditingProfileId] = useState<string | null>(null);
   const [apiKeyDraft, setApiKeyDraft] = useState('');
+  const [testingProfileId, setTestingProfileId] = useState<string | null>(null);
+  const [testResults, setTestResults] = useState<Record<string, ConnectionTestResult>>({});
+  const [fetchingModelsId, setFetchingModelsId] = useState<string | null>(null);
+  const [fetchedModelsMap, setFetchedModelsMap] = useState<Record<string, string[]>>({});
+
+  const handleTestConnection = async (profileId: string, draftKey?: string) => {
+    setTestingProfileId(profileId);
+    const res = await testProviderConnectionLive(profileId, draftKey);
+    setTestingProfileId(null);
+    setTestResults((m) => ({ ...m, [profileId]: res }));
+    if (res.ok) {
+      if (cfg.demoMockMode) {
+        updateSettings({ demoMockMode: false });
+      }
+      pushToast(`连接成功（${res.latencyMs}ms）· 回复：${res.replyPreview ?? 'OK'}`, 'success');
+    } else {
+      pushToast(`连接失败：${res.error ?? '未知错误'}`, 'error', 4500);
+    }
+  };
+
+  const handleFetchModels = async (profileId: string, draftKey?: string) => {
+    setFetchingModelsId(profileId);
+    const res = await fetchProviderModelsLive(profileId, draftKey);
+    setFetchingModelsId(null);
+    if (res.ok) {
+      setFetchedModelsMap((m) => ({ ...m, [profileId]: res.models }));
+      pushToast(`已从接口拉取 ${res.models.length} 个最新可用模型`, 'success');
+    } else {
+      pushToast(res.error ?? '拉取模型列表失败', 'warn', 4000);
+    }
+  };
 
   // Tab 2 ST Importer states
   const [stJsonInput, setStJsonInput] = useState('');
@@ -360,6 +397,44 @@ export function SettingsModal() {
                         </button>
 
                         <div class="flex shrink-0 items-center gap-1">
+                          <button
+                            type="button"
+                            disabled={testingProfileId === prof.id}
+                            onClick={() =>
+                              void handleTestConnection(
+                                prof.id,
+                                isExpanded ? apiKeyDraft : undefined,
+                              )
+                            }
+                            class="flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-semibold disabled:opacity-50"
+                            style={{
+                              backgroundColor: testResults[prof.id]?.ok
+                                ? 'var(--nb-success-bg)'
+                                : testResults[prof.id]
+                                  ? 'var(--nb-danger-bg)'
+                                  : 'var(--nb-surface)',
+                              borderColor: testResults[prof.id]?.ok
+                                ? 'var(--nb-success)'
+                                : testResults[prof.id]
+                                  ? 'var(--nb-danger)'
+                                  : 'var(--nb-border-strong)',
+                              color: testResults[prof.id]?.ok
+                                ? 'var(--nb-success)'
+                                : testResults[prof.id]
+                                  ? 'var(--nb-danger)'
+                                  : 'var(--nb-text-muted)',
+                            }}
+                            title="发送真实最小请求测试 API 连通性"
+                          >
+                            <Wifi size={11} />
+                            <span>
+                              {testingProfileId === prof.id
+                                ? '检测中'
+                                : testResults[prof.id]?.ok
+                                  ? `${testResults[prof.id].latencyMs}ms`
+                                  : '测连接'}
+                            </span>
+                          </button>
                           {!isPrimary && (
                             <button
                               type="button"
@@ -384,6 +459,26 @@ export function SettingsModal() {
                           </button>
                         </div>
                       </div>
+
+                      {/* Connection Test Result Banner */}
+                      {testResults[prof.id] && (
+                        <div
+                          class="border-t px-3 py-1.5 text-[11px]"
+                          style={{
+                            borderColor: 'var(--nb-border)',
+                            backgroundColor: testResults[prof.id].ok
+                              ? 'var(--nb-success-bg)'
+                              : 'var(--nb-danger-bg)',
+                            color: testResults[prof.id].ok
+                              ? 'var(--nb-success)'
+                              : 'var(--nb-danger)',
+                          }}
+                        >
+                          {testResults[prof.id].ok
+                            ? `✓ 连接成功 · 延迟 ${testResults[prof.id].latencyMs}ms · 响应预览：${testResults[prof.id].replyPreview}`
+                            : `✕ 连接失败（${testResults[prof.id].latencyMs}ms）：${testResults[prof.id].error}`}
+                        </div>
+                      )}
 
                       {/* Expanded Profile Editor */}
                       {isExpanded && editingProfile && (
@@ -447,7 +542,25 @@ export function SettingsModal() {
 
                           <div class="grid grid-cols-2 gap-2">
                             <div>
-                              <label class="text-[10.5px]" style={{ color: 'var(--nb-text-muted)' }}>Model ID</label>
+                              <div class="flex items-center justify-between">
+                                <label class="text-[10.5px]" style={{ color: 'var(--nb-text-muted)' }}>Model ID（可手填任意最新模型）</label>
+                                <button
+                                  type="button"
+                                  disabled={fetchingModelsId === editingProfile.id}
+                                  onClick={() =>
+                                    void handleFetchModels(editingProfile.id, apiKeyDraft)
+                                  }
+                                  class="flex items-center gap-0.5 text-[10px] font-semibold disabled:opacity-50"
+                                  style={{ color: 'var(--nb-accent)' }}
+                                  title="从服务商 /models 接口实时拉取最新模型"
+                                >
+                                  <RefreshCw
+                                    size={10}
+                                    class={fetchingModelsId === editingProfile.id ? 'animate-spin' : ''}
+                                  />
+                                  <span>{fetchingModelsId === editingProfile.id ? '拉取中' : '拉取列表'}</span>
+                                </button>
+                              </div>
                               <input
                                 type="text"
                                 value={editingProfile.model}
@@ -470,7 +583,7 @@ export function SettingsModal() {
                                   upsertProviderProfile({
                                     ...editingProfile,
                                     maxOutputTokensCap:
-                                      Number((e.target as HTMLInputElement).value) || 4096,
+                                      Number((e.target as HTMLInputElement).value) || 8192,
                                   })
                                 }
                                 class="mt-0.5 w-full rounded-lg border px-2 py-1.5 outline-none"
@@ -478,6 +591,73 @@ export function SettingsModal() {
                               />
                             </div>
                           </div>
+
+                          {/* Latest Suggested Models Quick-Pick + Live Fetched Models */}
+                          {(() => {
+                            const suggested = getSuggestedModelsForBackend(
+                              editingProfile.backend,
+                              editingProfile.baseUrl,
+                            );
+                            const liveList = fetchedModelsMap[editingProfile.id] ?? [];
+                            return (
+                              <div class="space-y-1.5">
+                                {suggested.length > 0 && (
+                                  <div class="flex flex-wrap items-center gap-1">
+                                    <span class="text-[10px]" style={{ color: 'var(--nb-text-faint)' }}>
+                                      最新推荐：
+                                    </span>
+                                    {suggested.map((mId) => (
+                                      <button
+                                        key={mId}
+                                        type="button"
+                                        onClick={() =>
+                                          upsertProviderProfile({ ...editingProfile, model: mId })
+                                        }
+                                        class="rounded-md border px-1.5 py-0.5 font-mono text-[10px]"
+                                        style={{
+                                          backgroundColor:
+                                            editingProfile.model === mId
+                                              ? 'var(--nb-accent-soft)'
+                                              : 'var(--nb-surface)',
+                                          borderColor:
+                                            editingProfile.model === mId
+                                              ? 'var(--nb-accent)'
+                                              : 'var(--nb-border)',
+                                          color:
+                                            editingProfile.model === mId
+                                              ? 'var(--nb-accent)'
+                                              : 'var(--nb-text-muted)',
+                                        }}
+                                      >
+                                        {mId}
+                                      </button>
+                                    ))}
+                                  </div>
+                                )}
+                                {liveList.length > 0 && (
+                                  <select
+                                    value={liveList.includes(editingProfile.model) ? editingProfile.model : ''}
+                                    onChange={(e) => {
+                                      const v = (e.target as HTMLSelectElement).value;
+                                      if (v) upsertProviderProfile({ ...editingProfile, model: v });
+                                    }}
+                                    class="w-full rounded-lg border px-2 py-1.5 font-mono text-[11px]"
+                                    style={{
+                                      backgroundColor: 'var(--nb-surface)',
+                                      borderColor: 'var(--nb-accent)',
+                                    }}
+                                  >
+                                    <option value="">从接口实时拉取的 {liveList.length} 个模型中选择…</option>
+                                    {liveList.map((mId) => (
+                                      <option key={mId} value={mId}>
+                                        {mId}
+                                      </option>
+                                    ))}
+                                  </select>
+                                )}
+                              </div>
+                            );
+                          })()}
 
                           {/* Keystore Encrypted API Key Input */}
                           <div
@@ -568,6 +748,52 @@ export function SettingsModal() {
                               <span>启用 Mistral 官方 safe_prompt</span>
                             </label>
                           )}
+
+                          {/* Custom Extra JSON Body (100% unconstrained API extension) */}
+                          <div>
+                            <label class="text-[10.5px]" style={{ color: 'var(--nb-text-muted)' }}>
+                              自定义扩展请求体 JSON（可选，透传任意官方/中转参数如 reasoning_effort）
+                            </label>
+                            <textarea
+                              rows={2}
+                              value={editingProfile.extras.customExtraBodyJson ?? ''}
+                              onInput={(e) =>
+                                upsertProviderProfile({
+                                  ...editingProfile,
+                                  extras: {
+                                    ...editingProfile.extras,
+                                    customExtraBodyJson: (e.target as HTMLTextAreaElement).value,
+                                  },
+                                })
+                              }
+                              placeholder='例如：{"reasoning_effort": "medium"}'
+                              class="mt-0.5 w-full rounded-lg border px-2 py-1.5 font-mono text-[11px] outline-none"
+                              style={{ backgroundColor: 'var(--nb-surface)', borderColor: 'var(--nb-border)' }}
+                            />
+                          </div>
+
+                          {/* Prominent Live Test Connection Action Row */}
+                          <div class="flex items-center gap-2">
+                            <button
+                              type="button"
+                              disabled={testingProfileId === editingProfile.id}
+                              onClick={() =>
+                                void handleTestConnection(editingProfile.id, apiKeyDraft)
+                              }
+                              class="flex flex-1 items-center justify-center gap-1.5 rounded-xl py-2 text-[12px] font-bold disabled:opacity-50"
+                              style={{
+                                backgroundColor: 'var(--nb-accent)',
+                                color: 'var(--nb-accent-fg)',
+                              }}
+                            >
+                              <Wifi size={13} />
+                              <span>
+                                {testingProfileId === editingProfile.id
+                                  ? '正在检测真实 API 连通性…'
+                                  : '检测 API 连接与模型可用性'}
+                              </span>
+                            </button>
+                          </div>
 
                           <div class="flex flex-wrap gap-3 text-[11.5px]">
                             <label class="flex items-center gap-1.5">

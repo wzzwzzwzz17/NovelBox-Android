@@ -44,9 +44,13 @@ import {
   updateFamilyTphCalibration,
 } from '../core/wordCountEngine';
 import {
+  buildConnectionTestRequest,
+  buildModelsListRequest,
   buildProviderRequestBody,
   executeWithFallback,
+  parseModelsListResponse,
   parseSseLine,
+  type ConnectionTestResult,
 } from '../core/llmClient';
 import { runExportPipeline } from '../core/exporter';
 import {
@@ -660,6 +664,157 @@ export function addVolume(title: string): void {
     return { ...b, volumes: [...b.volumes, vol] };
   });
   pushToast(`已新增分卷「${clean}」`, 'success');
+}
+
+export function renameVolume(volumeId: string, newTitle: string): void {
+  const clean = newTitle.trim();
+  if (!clean) return;
+  updateActiveBook((b) => ({
+    ...b,
+    volumes: b.volumes.map((v) => (v.id === volumeId ? { ...v, title: clean } : v)),
+  }));
+  pushToast(`分卷已重命名为「${clean}」`, 'success');
+}
+
+export function toggleVolumeExport(volumeId: string): void {
+  updateActiveBook((b) => ({
+    ...b,
+    volumes: b.volumes.map((v) =>
+      v.id === volumeId ? { ...v, includeInExport: !v.includeInExport } : v,
+    ),
+  }));
+}
+
+export function moveVolume(volumeId: string, direction: 'up' | 'down'): void {
+  updateActiveBook((b) => {
+    const sorted = [...b.volumes].sort((a, b2) => a.volumeIndex - b2.volumeIndex);
+    const idx = sorted.findIndex((v) => v.id === volumeId);
+    if (idx < 0) return b;
+    const swapIdx = direction === 'up' ? idx - 1 : idx + 1;
+    if (swapIdx < 0 || swapIdx >= sorted.length) return b;
+    [sorted[idx], sorted[swapIdx]] = [sorted[swapIdx], sorted[idx]];
+    const reindexed = sorted.map((v, i) => ({ ...v, volumeIndex: i + 1 }));
+    return { ...b, volumes: reindexed };
+  });
+}
+
+export function deleteVolume(
+  volumeId: string,
+  mode: 'delete_chapters' | 'migrate_chapters' = 'migrate_chapters',
+): void {
+  const book = activeBook.value;
+  if (!book) return;
+  if (book.volumes.length <= 1) {
+    pushToast('至少需保留一个分卷', 'warn');
+    return;
+  }
+
+  const targetVol = book.volumes.find((v) => v.id === volumeId);
+  if (!targetVol) return;
+
+  const sortedOthers = [...book.volumes]
+    .filter((v) => v.id !== volumeId)
+    .sort((a, b) => a.volumeIndex - b.volumeIndex);
+  const fallbackVol = sortedOthers[0];
+  if (!fallbackVol) return;
+
+  const remainingChaptersIfDeleted = Object.keys(book.chapters).filter(
+    (cid) => !targetVol.chapterIds.includes(cid),
+  );
+  const effectiveMode =
+    mode === 'delete_chapters' && remainingChaptersIfDeleted.length === 0
+      ? 'migrate_chapters'
+      : mode;
+
+  updateActiveBook((b) => {
+    const nextChapters = { ...b.chapters };
+    let nextVolumes = [...b.volumes]
+      .filter((v) => v.id !== volumeId)
+      .sort((a, c) => a.volumeIndex - c.volumeIndex);
+
+    if (effectiveMode === 'migrate_chapters') {
+      for (const cid of targetVol.chapterIds) {
+        if (nextChapters[cid]) {
+          nextChapters[cid] = { ...nextChapters[cid], volumeId: fallbackVol.id };
+        }
+      }
+      nextVolumes = nextVolumes.map((v) =>
+        v.id === fallbackVol.id
+          ? { ...v, chapterIds: [...v.chapterIds, ...targetVol.chapterIds] }
+          : v,
+      );
+    } else {
+      for (const cid of targetVol.chapterIds) {
+        delete nextChapters[cid];
+      }
+    }
+
+    nextVolumes = nextVolumes.map((v, idx) => ({ ...v, volumeIndex: idx + 1 }));
+    return { ...b, volumes: nextVolumes, chapters: nextChapters };
+  });
+
+  if (targetVol.chapterIds.includes(activeChapterId.value) && effectiveMode === 'delete_chapters') {
+    const nextCh = Object.keys(activeBook.value.chapters)[0];
+    if (nextCh) activeChapterId.value = nextCh;
+  }
+
+  pushToast(
+    effectiveMode === 'migrate_chapters' && targetVol.chapterIds.length > 0
+      ? `已删除分卷「${targetVol.title}」，原有章节已迁入「${fallbackVol.title}」`
+      : `已删除分卷「${targetVol.title}」`,
+    'info',
+  );
+}
+
+export function moveChapterOrder(
+  volumeId: string,
+  chapterId: string,
+  direction: 'up' | 'down',
+): void {
+  updateActiveBook((b) => ({
+    ...b,
+    volumes: b.volumes.map((v) => {
+      if (v.id !== volumeId) return v;
+      const ids = [...v.chapterIds];
+      const idx = ids.indexOf(chapterId);
+      if (idx < 0) return v;
+      const swapIdx = direction === 'up' ? idx - 1 : idx + 1;
+      if (swapIdx < 0 || swapIdx >= ids.length) return v;
+      [ids[idx], ids[swapIdx]] = [ids[swapIdx], ids[idx]];
+      return { ...v, chapterIds: ids };
+    }),
+  }));
+}
+
+export function moveChapterToVolume(chapterId: string, targetVolumeId: string): void {
+  updateActiveBook((b) => {
+    const ch = b.chapters[chapterId];
+    if (!ch || ch.volumeId === targetVolumeId) return b;
+    const targetVol = b.volumes.find((v) => v.id === targetVolumeId);
+    if (!targetVol) return b;
+    return {
+      ...b,
+      volumes: b.volumes.map((v) => {
+        if (v.id === ch.volumeId) {
+          return { ...v, chapterIds: v.chapterIds.filter((id) => id !== chapterId) };
+        }
+        if (v.id === targetVolumeId) {
+          return {
+            ...v,
+            chapterIds: v.chapterIds.includes(chapterId)
+              ? v.chapterIds
+              : [...v.chapterIds, chapterId],
+          };
+        }
+        return v;
+      }),
+      chapters: {
+        ...b.chapters,
+        [chapterId]: { ...ch, volumeId: targetVolumeId },
+      },
+    };
+  });
+  pushToast('已将章节移至目标分卷', 'success');
 }
 
 export function addChapter(
@@ -1381,6 +1536,8 @@ async function runSingleLlmPass(params: {
     softDirectives,
     directiveOpenDelim: openDelim,
     directiveCloseDelim: closeDelim,
+    disableRefusalGuard: activeBook.value?.disableRefusalGuard,
+    disableOutputScrubbing: activeBook.value?.disableOutputScrubbing,
     onEvent: (ev) => {
       if (ev.type === 'thinking') {
         onLiveThinking(ev.text);
@@ -1581,6 +1738,146 @@ async function runDemoMockPass(params: {
 // ============================================================================
 // Main Orchestrator: submitDirectorInput & stopGeneration
 // ============================================================================
+
+export async function testProviderConnectionLive(
+  profileId: string,
+  overrideApiKey?: string,
+): Promise<ConnectionTestResult> {
+  const profile = settings.value.providers.find((p) => p.id === profileId);
+  if (!profile) {
+    return { ok: false, latencyMs: 0, error: '未找到该服务商档案' };
+  }
+  const storedKey = overrideApiKey?.trim() || (await PlatformBridge.getApiKey(profile.id)) || profile.fallbackApiKey || '';
+  if (!profile.isLocalFree && !storedKey) {
+    return { ok: false, latencyMs: 0, error: '请先输入并保存 API Key 再测试连接' };
+  }
+
+  const startedAt = Date.now();
+  const built = buildConnectionTestRequest(profile, storedKey);
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 20000);
+  let rawAll = '';
+  let textPreview = '';
+  let sseRemainder = '';
+  let statusCode = 200;
+
+  try {
+    const res = await PlatformBridge.streamHttp({
+      requestId: uid('ping'),
+      url: built.url,
+      method: 'POST',
+      headers: built.headers,
+      body: JSON.stringify(built.body),
+      timeoutMs: 20000,
+      signal: controller.signal,
+      onChunk: (chunk) => {
+        rawAll += chunk;
+        sseRemainder += chunk;
+        const lines = sseRemainder.split(/\r?\n/);
+        sseRemainder = lines.pop() ?? '';
+        for (const line of lines) {
+          const frame = parseSseLine(line, profile.backend);
+          if (frame?.error) {
+            throw new Error(frame.error);
+          }
+          if (frame?.textDelta) {
+            textPreview += frame.textDelta;
+            if (textPreview.length >= 24) {
+              controller.abort();
+            }
+          }
+        }
+      },
+    });
+    statusCode = res.statusCode;
+  } catch (err) {
+    const isAbortWithReply =
+      textPreview.trim().length > 0 &&
+      ((err instanceof DOMException && err.name === 'AbortError') ||
+        (err instanceof Error && /abort/i.test(err.message)));
+    if (!isAbortWithReply) {
+      clearTimeout(timer);
+      const latencyMs = Date.now() - startedAt;
+      const msg = err instanceof Error ? err.message : String(err);
+      return {
+        ok: false,
+        latencyMs,
+        error: /abort/i.test(msg) ? '连接超时（20秒无响应），请检查网络、代理或 BaseURL' : msg.slice(0, 260),
+      };
+    }
+  } finally {
+    clearTimeout(timer);
+  }
+
+  if (sseRemainder.trim()) {
+    const tailFrame = parseSseLine(sseRemainder, profile.backend);
+    if (tailFrame?.error) {
+      return { ok: false, latencyMs: Date.now() - startedAt, error: tailFrame.error };
+    }
+    if (tailFrame?.textDelta) textPreview += tailFrame.textDelta;
+  }
+
+  const latencyMs = Date.now() - startedAt;
+  if (!textPreview.trim() && rawAll.trim().startsWith('{')) {
+    try {
+      const obj = JSON.parse(rawAll) as Record<string, unknown>;
+      if (obj.error) {
+        const errMsg =
+          typeof obj.error === 'string'
+            ? obj.error
+            : JSON.stringify(obj.error).slice(0, 240);
+        return { ok: false, latencyMs, statusCode, error: errMsg };
+      }
+      textPreview = '模型返回有效响应';
+    } catch {
+      // ignore
+    }
+  }
+
+  return {
+    ok: true,
+    latencyMs,
+    statusCode,
+    replyPreview: textPreview.trim().slice(0, 40) || 'OK',
+  };
+}
+
+export async function fetchProviderModelsLive(
+  profileId: string,
+  overrideApiKey?: string,
+): Promise<{ ok: boolean; models: string[]; error?: string }> {
+  const profile = settings.value.providers.find((p) => p.id === profileId);
+  if (!profile) return { ok: false, models: [], error: '未找到服务商' };
+  const storedKey = overrideApiKey?.trim() || (await PlatformBridge.getApiKey(profile.id)) || profile.fallbackApiKey || '';
+  const req = buildModelsListRequest(profile, storedKey);
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 15000);
+  let bodyText = '';
+
+  try {
+    await PlatformBridge.streamHttp({
+      requestId: uid('models'),
+      url: req.url,
+      method: 'GET',
+      headers: req.headers,
+      timeoutMs: 15000,
+      signal: controller.signal,
+      onChunk: (chunk) => {
+        bodyText += chunk;
+      },
+    });
+    clearTimeout(timer);
+    const models = parseModelsListResponse(profile.backend, bodyText);
+    if (models.length === 0) {
+      return { ok: false, models: [], error: '接口返回成功但未解析到模型列表，请手动填写 Model ID' };
+    }
+    return { ok: true, models };
+  } catch (err) {
+    clearTimeout(timer);
+    const msg = err instanceof Error ? err.message : String(err);
+    return { ok: false, models: [], error: msg.slice(0, 220) };
+  }
+}
 
 export function stopGeneration(gracefulSentenceEnd: boolean): void {
   if (!streamingState.value.active) return;

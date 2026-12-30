@@ -6,6 +6,8 @@
 
 import { useEffect, useRef, useState } from 'preact/hooks';
 import {
+  ArrowDown,
+  ArrowUp,
   BookOpen,
   BookPlus,
   Check,
@@ -36,15 +38,21 @@ import {
   createBookFromTemplate,
   deleteBook,
   deleteChapter,
+  deleteVolume,
   importNboxBackupJson,
   leftDrawerOpen,
+  moveChapterOrder,
+  moveChapterToVolume,
+  moveVolume,
   newBookModalOpen,
   renameChapter,
+  renameVolume,
   searchActiveBook,
   selectChapter,
   stats,
   switchBook,
   toggleChapterExport,
+  toggleVolumeExport,
   type SearchResultItem,
 } from '../store/appStore';
 
@@ -83,6 +91,9 @@ export function ChapterDrawer() {
   const [collapsedVols, setCollapsedVols] = useState<Record<string, boolean>>({});
   const [addingVol, setAddingVol] = useState(false);
   const [newVolTitle, setNewVolTitle] = useState('');
+  const [renamingVolId, setRenamingVolId] = useState<string | null>(null);
+  const [renameVolText, setRenameVolText] = useState('');
+  const [deletingVolId, setDeletingVolId] = useState<string | null>(null);
   const [addingChVolId, setAddingChVolId] = useState<string | null>(null);
   const [newChTitle, setNewChTitle] = useState('');
   const [newChKind, setNewChKind] = useState<Chapter['chapterKind']>('main');
@@ -380,40 +391,215 @@ export function ChapterDrawer() {
                 <div class="space-y-3">
                   {[...book.volumes]
                     .sort((a, b) => a.volumeIndex - b.volumeIndex)
-                    .map((vol) => {
+                    .map((vol, volIdx, sortedVols) => {
                       const collapsed = Boolean(collapsedVols[vol.id]);
+                      const isRenamingVol = renamingVolId === vol.id;
+                      const isDeletingVol = deletingVolId === vol.id;
                       return (
                         <div key={vol.id}>
-                          {/* Volume Row */}
-                          <div class="mb-1 flex items-center justify-between px-1">
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setCollapsedVols((m) => ({ ...m, [vol.id]: !m[vol.id] }))
-                              }
-                              class="flex min-w-0 flex-1 items-center gap-1 text-left text-[12px] font-bold"
-                              style={{ color: 'var(--nb-text-muted)' }}
-                            >
-                              {collapsed ? <ChevronRight size={14} /> : <ChevronDown size={14} />}
-                              <span class="truncate">{vol.title}</span>
-                              <span class="text-[10.5px] font-normal" style={{ color: 'var(--nb-text-faint)' }}>
-                                ({vol.chapterIds.length})
-                              </span>
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setAddingChVolId(addingChVolId === vol.id ? null : vol.id);
-                                setNewChTitle('');
-                                setNewChKind('main');
+                          {/* Volume Row with Full Management Controls */}
+                          {isRenamingVol ? (
+                            <div class="mb-1.5 flex items-center gap-1 px-1">
+                              <input
+                                type="text"
+                                value={renameVolText}
+                                onInput={(e) =>
+                                  setRenameVolText((e.target as HTMLInputElement).value)
+                                }
+                                placeholder="分卷名称"
+                                class="min-w-0 flex-1 rounded-lg border px-2 py-1 text-[12.5px] font-semibold outline-none"
+                                style={{
+                                  backgroundColor: 'var(--nb-bg)',
+                                  borderColor: 'var(--nb-accent)',
+                                }}
+                              />
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  renameVolume(vol.id, renameVolText);
+                                  setRenamingVolId(null);
+                                }}
+                                class="rounded-lg p-1.5"
+                                style={{
+                                  backgroundColor: 'var(--nb-accent)',
+                                  color: 'var(--nb-accent-fg)',
+                                }}
+                                title="确认重命名分卷"
+                              >
+                                <Check size={12} />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setRenamingVolId(null)}
+                                class="rounded-lg p-1.5"
+                                style={{ color: 'var(--nb-text-muted)' }}
+                                title="取消"
+                              >
+                                <X size={12} />
+                              </button>
+                            </div>
+                          ) : (
+                            <div class="mb-1 flex items-center justify-between gap-1 px-1">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setCollapsedVols((m) => ({ ...m, [vol.id]: !m[vol.id] }))
+                                }
+                                class="flex min-w-0 flex-1 items-center gap-1 text-left text-[12px] font-bold"
+                                style={{
+                                  color: vol.includeInExport
+                                    ? 'var(--nb-text-muted)'
+                                    : 'var(--nb-text-faint)',
+                                }}
+                              >
+                                {collapsed ? <ChevronRight size={14} /> : <ChevronDown size={14} />}
+                                <span class="truncate">{vol.title}</span>
+                                <span class="shrink-0 text-[10.5px] font-normal" style={{ color: 'var(--nb-text-faint)' }}>
+                                  ({vol.chapterIds.length})
+                                </span>
+                                {!vol.includeInExport && (
+                                  <span
+                                    class="shrink-0 rounded px-1 py-0.5 text-[9px] font-semibold"
+                                    style={{
+                                      backgroundColor: 'var(--nb-surface-2)',
+                                      color: 'var(--nb-text-faint)',
+                                    }}
+                                  >
+                                    不导出
+                                  </span>
+                                )}
+                              </button>
+
+                              <div class="flex shrink-0 items-center gap-0.5">
+                                {sortedVols.length > 1 && (
+                                  <>
+                                    <button
+                                      type="button"
+                                      disabled={volIdx === 0}
+                                      onClick={() => moveVolume(vol.id, 'up')}
+                                      class="rounded p-1 opacity-70 hover:opacity-100 disabled:opacity-25"
+                                      style={{ color: 'var(--nb-text-muted)' }}
+                                      title="上移分卷"
+                                    >
+                                      <ArrowUp size={12} />
+                                    </button>
+                                    <button
+                                      type="button"
+                                      disabled={volIdx === sortedVols.length - 1}
+                                      onClick={() => moveVolume(vol.id, 'down')}
+                                      class="rounded p-1 opacity-70 hover:opacity-100 disabled:opacity-25"
+                                      style={{ color: 'var(--nb-text-muted)' }}
+                                      title="下移分卷"
+                                    >
+                                      <ArrowDown size={12} />
+                                    </button>
+                                  </>
+                                )}
+                                <button
+                                  type="button"
+                                  onClick={() => toggleVolumeExport(vol.id)}
+                                  class="rounded p-1 opacity-70 hover:opacity-100"
+                                  style={{ color: 'var(--nb-text-muted)' }}
+                                  title={vol.includeInExport ? '导出包含本卷（点击排除）' : '导出已排除本卷（点击包含）'}
+                                >
+                                  {vol.includeInExport ? <Eye size={12} /> : <EyeOff size={12} />}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setRenamingVolId(vol.id);
+                                    setRenameVolText(vol.title);
+                                    setDeletingVolId(null);
+                                  }}
+                                  class="rounded p-1 opacity-70 hover:opacity-100"
+                                  style={{ color: 'var(--nb-text-muted)' }}
+                                  title="重命名分卷"
+                                >
+                                  <Edit2 size={12} />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setAddingChVolId(addingChVolId === vol.id ? null : vol.id);
+                                    setNewChTitle('');
+                                    setNewChKind('main');
+                                    setDeletingVolId(null);
+                                  }}
+                                  class="rounded p-1"
+                                  style={{ color: 'var(--nb-accent)' }}
+                                  title="在此卷新建章节"
+                                >
+                                  <Plus size={13.5} />
+                                </button>
+                                {sortedVols.length > 1 && (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setDeletingVolId(isDeletingVol ? null : vol.id)
+                                    }
+                                    class="rounded p-1 opacity-70 hover:opacity-100"
+                                    style={{ color: 'var(--nb-danger)' }}
+                                    title="删除分卷"
+                                  >
+                                    <Trash2 size={12} />
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+                          )}
+
+                          {/* Safe Delete Volume Confirmation Panel */}
+                          {isDeletingVol && (
+                            <div
+                              class="mb-2 space-y-2 rounded-xl border p-2.5 text-[11.5px] nb-anim-fade"
+                              style={{
+                                backgroundColor: 'var(--nb-danger-bg)',
+                                borderColor: 'var(--nb-danger)',
                               }}
-                              class="rounded-md p-1"
-                              style={{ color: 'var(--nb-accent)' }}
-                              title="在此卷新建章节"
                             >
-                              <Plus size={14} />
-                            </button>
-                          </div>
+                              <div class="font-bold" style={{ color: 'var(--nb-danger)' }}>
+                                删除分卷「{vol.title}」（含 {vol.chapterIds.length} 章）？
+                              </div>
+                              <div class="flex flex-wrap gap-1.5">
+                                {vol.chapterIds.length > 0 && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      deleteVolume(vol.id, 'migrate_chapters');
+                                      setDeletingVolId(null);
+                                    }}
+                                    class="rounded-lg border px-2 py-1 font-semibold"
+                                    style={{
+                                      backgroundColor: 'var(--nb-surface)',
+                                      borderColor: 'var(--nb-border-strong)',
+                                      color: 'var(--nb-text)',
+                                    }}
+                                  >
+                                    仅删卷 · 保留章节
+                                  </button>
+                                )}
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    deleteVolume(vol.id, 'delete_chapters');
+                                    setDeletingVolId(null);
+                                  }}
+                                  class="rounded-lg px-2 py-1 font-semibold text-white"
+                                  style={{ backgroundColor: 'var(--nb-danger)' }}
+                                >
+                                  {vol.chapterIds.length > 0 ? '连同章节删除' : '确认删除'}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setDeletingVolId(null)}
+                                  class="rounded-lg px-2 py-1"
+                                  style={{ color: 'var(--nb-text-muted)' }}
+                                >
+                                  取消
+                                </button>
+                              </div>
+                            </div>
+                          )}
 
                           {/* Add Chapter Inline Form */}
                           {addingChVolId === vol.id && (
@@ -497,34 +683,105 @@ export function ChapterDrawer() {
                                   }, 0);
 
                                 if (renamingChId === ch.id) {
+                                  const chIdx = vol.chapterIds.indexOf(ch.id);
                                   return (
-                                    <div key={ch.id} class="flex items-center gap-1 py-1">
-                                      <input
-                                        type="text"
-                                        value={renameText}
-                                        onInput={(e) =>
-                                          setRenameText((e.target as HTMLInputElement).value)
-                                        }
-                                        class="min-w-0 flex-1 rounded-lg border px-2 py-1 text-[12.5px] outline-none"
-                                        style={{
-                                          backgroundColor: 'var(--nb-bg)',
-                                          borderColor: 'var(--nb-accent)',
-                                        }}
-                                      />
-                                      <button
-                                        type="button"
-                                        onClick={() => {
-                                          renameChapter(ch.id, renameText);
-                                          setRenamingChId(null);
-                                        }}
-                                        class="rounded-lg p-1.5"
-                                        style={{
-                                          backgroundColor: 'var(--nb-accent)',
-                                          color: 'var(--nb-accent-fg)',
-                                        }}
-                                      >
-                                        <Check size={12} />
-                                      </button>
+                                    <div
+                                      key={ch.id}
+                                      class="space-y-1.5 rounded-xl border p-2"
+                                      style={{
+                                        backgroundColor: 'var(--nb-bg)',
+                                        borderColor: 'var(--nb-accent)',
+                                      }}
+                                    >
+                                      <div class="flex items-center gap-1">
+                                        <input
+                                          type="text"
+                                          value={renameText}
+                                          onInput={(e) =>
+                                            setRenameText((e.target as HTMLInputElement).value)
+                                          }
+                                          class="min-w-0 flex-1 rounded-lg border px-2 py-1 text-[12.5px] outline-none"
+                                          style={{
+                                            backgroundColor: 'var(--nb-surface)',
+                                            borderColor: 'var(--nb-border)',
+                                          }}
+                                        />
+                                        <button
+                                          type="button"
+                                          onClick={() => {
+                                            renameChapter(ch.id, renameText);
+                                            setRenamingChId(null);
+                                          }}
+                                          class="rounded-lg p-1.5"
+                                          style={{
+                                            backgroundColor: 'var(--nb-accent)',
+                                            color: 'var(--nb-accent-fg)',
+                                          }}
+                                          title="保存"
+                                        >
+                                          <Check size={12} />
+                                        </button>
+                                        <button
+                                          type="button"
+                                          onClick={() => setRenamingChId(null)}
+                                          class="rounded-lg p-1"
+                                          style={{ color: 'var(--nb-text-muted)' }}
+                                        >
+                                          <X size={12} />
+                                        </button>
+                                      </div>
+                                      <div class="flex flex-wrap items-center justify-between gap-1.5 text-[11px]">
+                                        <div class="flex items-center gap-1">
+                                          <button
+                                            type="button"
+                                            disabled={chIdx <= 0}
+                                            onClick={() => moveChapterOrder(vol.id, ch.id, 'up')}
+                                            class="flex items-center gap-0.5 rounded border px-1.5 py-0.5 disabled:opacity-30"
+                                            style={{
+                                              backgroundColor: 'var(--nb-surface)',
+                                              borderColor: 'var(--nb-border)',
+                                            }}
+                                          >
+                                            <ArrowUp size={10} />
+                                            <span>上移</span>
+                                          </button>
+                                          <button
+                                            type="button"
+                                            disabled={chIdx >= vol.chapterIds.length - 1}
+                                            onClick={() => moveChapterOrder(vol.id, ch.id, 'down')}
+                                            class="flex items-center gap-0.5 rounded border px-1.5 py-0.5 disabled:opacity-30"
+                                            style={{
+                                              backgroundColor: 'var(--nb-surface)',
+                                              borderColor: 'var(--nb-border)',
+                                            }}
+                                          >
+                                            <ArrowDown size={10} />
+                                            <span>下移</span>
+                                          </button>
+                                        </div>
+                                        {sortedVols.length > 1 && (
+                                          <select
+                                            value={vol.id}
+                                            onChange={(e) => {
+                                              const targetId = (e.target as HTMLSelectElement).value;
+                                              moveChapterToVolume(ch.id, targetId);
+                                              setRenamingChId(null);
+                                            }}
+                                            class="max-w-[140px] rounded border px-1.5 py-0.5 text-[11px]"
+                                            style={{
+                                              backgroundColor: 'var(--nb-surface)',
+                                              borderColor: 'var(--nb-border)',
+                                            }}
+                                            title="移至其他分卷"
+                                          >
+                                            {sortedVols.map((vOpt) => (
+                                              <option key={vOpt.id} value={vOpt.id}>
+                                                移至：{vOpt.title}
+                                              </option>
+                                            ))}
+                                          </select>
+                                        )}
+                                      </div>
                                     </div>
                                   );
                                 }
@@ -694,7 +951,7 @@ export function ChapterDrawer() {
                 }}
               >
                 <Sparkles size={14} />
-                <span>＋ 6 大全题材一键开书</span>
+                <span>＋ 新建书目（空白 / 全题材模板）</span>
               </button>
             </div>
           </aside>
@@ -721,7 +978,7 @@ export function ChapterDrawer() {
             <div class="mb-3 flex items-center justify-between">
               <div class="flex items-center gap-2">
                 <BookPlus size={18} style={{ color: 'var(--nb-accent)' }} />
-                <h2 class="text-[16px] font-bold">全题材一键开书模板</h2>
+                <h2 class="text-[16px] font-bold">新建书目 · 空白与全题材模板</h2>
               </div>
               <button
                 type="button"

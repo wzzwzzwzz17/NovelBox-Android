@@ -326,7 +326,11 @@ export function compilePromptPacket(input: CompilePromptInput): CompiledPromptPa
     .sort((a, b) => compareCodePoint(a.id, b.id));
   const layer1CharIdSet = new Set(layer1Characters.map((c) => c.id));
 
-  const layer1Parts: string[] = [LAYER1_WRITER_PROTOCOL];
+  const layer1Parts: string[] = [];
+  if (!book.disableBuiltInProtocol) {
+    const proto = book.customSystemPrompt?.trim() || LAYER1_WRITER_PROTOCOL;
+    if (proto) layer1Parts.push(proto);
+  }
   if (book.stylePresetPrompt.trim()) {
     layer1Parts.push(`<style_preset>\n${book.stylePresetPrompt.trim()}\n</style_preset>`);
   }
@@ -585,14 +589,24 @@ export function compilePromptPacket(input: CompilePromptInput): CompiledPromptPa
   slot4CParts.push(`<plot_guidance>\n${escapedGuidance || '顺承上文自然推进当前场景。'}\n</plot_guidance>`);
   slot4CParts.push(beatPlanXml);
 
-  const outputContractLines = [
-    '<output_contract>',
-    `- 本轮目标字数：约 ${targetWords} 字（中文有效字数）。`,
-    '- 严格直接从小说正文第一句开始输出，严禁寒暄、严禁复述控制指令、严禁附带字数统计。',
-    '- 末尾自然停在具象画面或台词处，禁止写概括性或说教式总结尾。',
-    '</output_contract>',
-  ];
-  slot4CParts.push(outputContractLines.join('\n'));
+  if (book.postHistoryPrompt?.trim()) {
+    slot4CParts.push(
+      `<author_depth1_injection>\n${book.postHistoryPrompt.trim()}\n</author_depth1_injection>`,
+    );
+  }
+
+  if (!book.disableBuiltInProtocol) {
+    const outputContractLines = [
+      '<output_contract>',
+      `- 本轮目标字数：约 ${targetWords} 字（中文有效字数）。`,
+      '- 严格直接从小说正文第一句开始输出，严禁寒暄、严禁复述控制指令、严禁附带字数统计。',
+      '- 末尾自然停在具象画面或台词处，禁止写概括性或说教式总结尾。',
+      '</output_contract>',
+    ];
+    slot4CParts.push(outputContractLines.join('\n'));
+  } else if (overrides.targetWords) {
+    slot4CParts.push(`<length_hint>约 ${targetWords} 字</length_hint>`);
+  }
 
   const layer4Sections: string[] = [];
   if (slot4AParts.length > 0) {

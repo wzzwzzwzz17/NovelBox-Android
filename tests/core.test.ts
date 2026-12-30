@@ -43,11 +43,19 @@ import {
 } from '../src/core/wordCountEngine';
 import {
   DEFAULT_CJK_DRY_BREAKERS,
+  buildConnectionTestRequest,
+  buildModelsListRequest,
   buildProviderRequestBody,
   executeWithFallback,
   importSillyTavernPresetAllowlist,
+  parseModelsListResponse,
   parseSseLine,
 } from '../src/core/llmClient';
+import {
+  BOOK_GENRE_TEMPLATES,
+  PROVIDER_TEMPLATES,
+  createProfileFromTemplate,
+} from '../src/store/templates';
 import {
   computeScrubFingerprint,
   formatChapterHeading,
@@ -1546,5 +1554,96 @@ describe('8. postTurnAnalyzer.ts', () => {
     expect(broken.result.deltas).toEqual([]);
     expect(broken.result.oocIssues).toEqual([]);
     expect(broken.parseWarnings.length).toBeGreaterThan(0);
+  });
+});
+
+// ============================================================================
+// 9. v1.1.0 Upgrades: Templates, Unconstrained Prompts, 2026 Models & Ping
+// ============================================================================
+describe('v1.1.0 Upgrades (Blank/Adult Templates, Unconstrained Control, Live Ping & Models)', () => {
+  it('provides blank_free as first template and adult_erotic with editable Depth-1 injection', () => {
+    expect(BOOK_GENRE_TEMPLATES[0].id).toBe('blank_free');
+    const blank = BOOK_GENRE_TEMPLATES[0].buildBook('自由新作', '作者A');
+    expect(blank.baseOutlinePrompt).toBe('');
+    expect(blank.stylePresetPrompt).toBe('');
+    expect(blank.characters).toHaveLength(0);
+    expect(blank.chapters[blank.volumes[0].chapterIds[0]].scenes).toHaveLength(0);
+
+    const adultTpl = BOOK_GENRE_TEMPLATES.find((t) => t.id === 'adult_erotic');
+    expect(adultTpl).toBeDefined();
+    const adultBook = adultTpl!.buildBook('夜色', '作者B');
+    expect(adultBook.stylePresetPrompt.length).toBeGreaterThan(20);
+    expect((adultBook.postHistoryPrompt ?? '').length).toBeGreaterThan(10);
+  });
+
+  it('supports unconstrained prompt overrides (disableBuiltInProtocol, customSystemPrompt, postHistoryPrompt) and raw StreamGuard mode', () => {
+    const baseBook = makeSampleBook();
+    const freeBook: Book = {
+      ...baseBook,
+      disableBuiltInProtocol: true,
+      postHistoryPrompt: '自定义 Depth-1 软注入文本',
+    };
+    const ast = parseDirectiveInput('【字数:50000】展开宏大决战');
+    expect(ast.diagnostics).toHaveLength(0);
+
+    const packet = compilePromptPacket({
+      book: freeBook,
+      chapterId: 'ch_01',
+      ast,
+    });
+    expect(packet.messages[0].content).not.toContain('<writer_protocol>');
+    const lastUser = packet.messages[packet.messages.length - 1].content;
+    expect(lastUser).toContain('自定义 Depth-1 软注入文本');
+    expect(lastUser).not.toContain('<output_contract>');
+
+    // Raw pass-through StreamGuard mode does not strip or refuse
+    const rawFsm = new StreamGuardFSM({
+      disableRefusalGuard: true,
+      disableOutputScrubbing: true,
+    });
+    rawFsm.pushTextDelta('好的，为您续写如下：\n抱歉，我无法为您生成。\n正文照常直出。');
+    const res = rawFsm.finalize('stop');
+    expect(res.status).toBe('completed');
+    expect(res.finalProse).toContain('好的，为您续写如下：');
+  });
+
+  it('includes latest 2026 provider model presets and builds live connection ping + /models requests', () => {
+    expect(PROVIDER_TEMPLATES.some((t) => t.profile.model === 'deepseek-v4-pro')).toBe(true);
+    expect(PROVIDER_TEMPLATES.some((t) => t.profile.model === 'gpt-6.2-sol')).toBe(true);
+    expect(PROVIDER_TEMPLATES.some((t) => t.profile.model === 'claude-sonnet-5-6')).toBe(true);
+    expect(PROVIDER_TEMPLATES.some((t) => t.profile.model === 'gemini-4-neon')).toBe(true);
+    expect(PROVIDER_TEMPLATES.some((t) => t.profile.model === 'grok-4.7')).toBe(true);
+
+    const openaiProfile = createProfileFromTemplate('openai_compat');
+    const pingReq = buildConnectionTestRequest(openaiProfile, 'sk-test');
+    expect(pingReq.headers.authorization ?? pingReq.headers.Authorization).toBe('Bearer sk-test');
+    expect(pingReq.body.max_tokens).toBe(64);
+
+    const modelsReq = buildModelsListRequest(openaiProfile, 'sk-test');
+    expect(modelsReq.method).toBe('GET');
+    expect(modelsReq.url).toContain('/models');
+
+    const parsedOpenAi = parseModelsListResponse(
+      'openai_compat',
+      JSON.stringify({ data: [{ id: 'gpt-6.3-astra' }, { id: 'gpt-6.2-sol' }] }),
+    );
+    expect(parsedOpenAi).toEqual(['gpt-6.2-sol', 'gpt-6.3-astra']);
+
+    const parsedGemini = parseModelsListResponse(
+      'gemini',
+      JSON.stringify({
+        models: [
+          { name: 'models/gemini-4-neon', supportedGenerationMethods: ['generateContent'] },
+          { name: 'models/embedding-001', supportedGenerationMethods: ['embedContent'] },
+        ],
+      }),
+    );
+    expect(parsedGemini).toEqual(['gemini-4-neon']);
+
+    const parsedOllama = parseModelsListResponse(
+      'ollama',
+      JSON.stringify({ models: [{ name: 'qwen3.6:27b' }] }),
+    );
+    expect(parsedOllama).toEqual(['qwen3.6:27b']);
   });
 });
